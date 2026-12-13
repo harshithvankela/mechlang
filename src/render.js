@@ -10,8 +10,13 @@ const PADDING = 80;
 
 
 function resolveMol(alias, step) {
+  if (!Object.hasOwn(step.species, alias)) return null;
   const molKey = step.species[alias];
-  return molKey ? moleculeRegistry[molKey] : null;
+  return Object.hasOwn(moleculeRegistry, molKey) ? moleculeRegistry[molKey] : null;
+}
+
+function escapeText(text) {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
 function parseArrowRef(ref) {
@@ -63,8 +68,8 @@ function getAtomPos(
   if(
 
     ref.atomB &&
-    mol.atoms[ref.atomLabel] &&
-    mol.atoms[ref.atomB]
+    Object.hasOwn(mol.atoms, ref.atomLabel) &&
+    Object.hasOwn(mol.atoms, ref.atomB)
 
   ){
 
@@ -105,9 +110,7 @@ function getAtomPos(
   if(
 
     ref.atomLabel &&
-    mol.atoms[
-      ref.atomLabel
-    ]
+    Object.hasOwn(mol.atoms, ref.atomLabel)
 
   ){
 
@@ -173,8 +176,9 @@ function buildRenderEntities(step) {
     of Object.entries(step.species)
   ) {
 
-    const inferred =
-      alias.startsWith('inferred_');
+    const inferred = step.originalSpecies == null
+      ? alias.startsWith('inferred_')
+      : !Object.hasOwn(step.originalSpecies, alias);
 
     entities.push({
       alias,
@@ -223,7 +227,7 @@ function computePositions(
         laneMap
       );
 
-    const stepPos = {};
+    const stepPos = Object.create(null);
 
     const reactionCenterX =
       STEP_X_ORIGIN +
@@ -336,10 +340,7 @@ function computeCanvas(positions) {
 
 function renderMolecule(alias, step, ox, oy, labelBoxes) {
 
-  const molKey = step.species[alias];
-  const mol = molKey
-    ? moleculeRegistry[molKey]
-    : null;
+  const mol = resolveMol(alias, step);
 
   if (!mol) {
 
@@ -351,7 +352,7 @@ function renderMolecule(alias, step, ox, oy, labelBoxes) {
         font-size="13"
         fill="red"
       >
-        [${alias}?]
+        [${escapeText(alias)}?]
       </text>
     `;
   }
@@ -362,10 +363,9 @@ function renderMolecule(alias, step, ox, oy, labelBoxes) {
 
     const [aKey, bKey, order = 1] = bond;
 
+    if (!Object.hasOwn(mol.atoms, aKey) || !Object.hasOwn(mol.atoms, bKey)) continue;
     const a1 = mol.atoms[aKey];
     const a2 = mol.atoms[bKey];
-
-    if (!a1 || !a2) continue;
 
     const x1 = ox + a1.x;
     const y1 = oy + a1.y;
@@ -423,7 +423,7 @@ function renderMolecule(alias, step, ox, oy, labelBoxes) {
   for (const [key, pos] of Object.entries(mol.atoms)) {
 
     const label =
-      mol.labels?.[key] ?? key;
+      mol.labels && Object.hasOwn(mol.labels, key) ? mol.labels[key] : key;
 
     const lx = ox + pos.x;
     const ly = oy + pos.y;
@@ -461,7 +461,7 @@ function renderMolecule(alias, step, ox, oy, labelBoxes) {
         text-anchor="middle"
         dominant-baseline="middle"
       >
-        ${label}
+        ${escapeText(label)}
       </text>
     `;
   }
@@ -696,6 +696,8 @@ function resolveAnchor(
   const ref =
     parseArrowRef(refString);
 
+  if (!Object.hasOwn(step.species, ref.alias)) return null;
+
   const mol =
     resolveMol(
       ref.alias,
@@ -819,7 +821,7 @@ export function render(mechanism, horizontal) {
       );
     }
     const arrowStep = {
-      species: step.originalSpecies
+      species: step.originalSpecies ?? step.species
     };
     step.arrows.forEach(
       (arrow, ai) => {
