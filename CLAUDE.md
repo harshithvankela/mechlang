@@ -35,11 +35,12 @@ Strictly layered compiler-style pipeline — no component reaches backward:
 |---|---|---|
 | `cli.js` | File I/O, argument parsing, pipeline orchestration | Infer chemistry, render SVG |
 | `parse.js` | Tokenize, build AST, resolve `persist:` cross-step references | Infer chemistry, render SVG |
-| `compile.js` | Construct per-step graphMap, orchestrate semantic validation, arrow inference, product inference | Render SVG, perform I/O |
+| `compile.js` | Build per-step graphMap and resolve once before projections | Render SVG, perform I/O |
 | `molecule-graph.js` | MoleculeGraph class — structural topology (atoms, bonds, charge, queries) | Store coordinates, render SVG |
-| `semantic-engine.js` | Validate transforms, infer curved arrows from `form`/`break` ops (receives graphMap from compile) | Render SVG, synthesize products, construct MoleculeGraph instances |
-| `product-engine.js` | Heuristic product inference (SN2 substitution, leaving groups) (receives graphMap from compile) | Render SVG, construct MoleculeGraph instances |
-| `render.js` | SVG generation, layout, geometry (pure function, no I/O) | Infer chemistry, validate transforms, import semantic/product engines, import molecule-graph |
+| `transform-resolution.js` | Resolve eligible aliases and structural sites, collect warning facts | Generate arrows, products or SVG, perform I/O |
+| `semantic-engine.js` | Emit warning facts and project arrows from resolution | Render SVG, synthesize products, construct MoleculeGraph instances |
+| `product-engine.js` | Project SN2 product keys and diagnostics from resolution | Render SVG, construct MoleculeGraph instances |
+| `render.js` | SVG generation, layout, geometry (warns on malformed arrows) | Infer chemistry, validate transforms, import semantic/product engines, import molecule-graph |
 | `molecules.js` | Static registry of molecule templates (atoms, bonds, charges, coords) | — |
 
 Key architectural rules:
@@ -52,7 +53,7 @@ Key architectural rules:
 
 ## Testing
 
-Tests use plain `node:assert` — no test framework. Each test file is a standalone script that exits 0 on success. Tests must be deterministic. Changes affecting rendering must ensure deterministic SVG output and not break canonical examples.
+Tests use plain `node:assert` — no test framework. `tests/run.js` discovers each `*.test.js` once. Each test file is a standalone script that exits 0 on success. Tests must be deterministic. Changes affecting rendering must ensure deterministic SVG output and not break canonical examples.
 
 ## Conventions
 
