@@ -8,21 +8,147 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+---
+
+## [0.18.0] - 2026-12-13
+
+Codename: Single Source of Truth
+
+### Overview
+
+v0.18 introduces deterministic Semantic Resolution to MechLang.
+
+Previously, validation, arrow inference, and product inference independently selected molecular participants, allowing declaration order and competing species to produce inconsistent results.
+
+The compiler now resolves each parsed step exactly once, establishing a single source of truth for molecular participant selection and bond-site identification.
+
+This release strengthens the semantic foundation required for future molecular graph rewriting, reaction-state construction, and multi-step chemical evolution.
+
 ### Added
 
-- Semantic Resolution (Single Source of Truth) resolves each parsed step once for validation, arrows and products.
-- Structured ambiguity diagnostics identify competing aliases and source operation indices. The CLI reports each affected step.
+- `transform-resolution.js` — pure, read-only transform resolution module with zero runtime dependencies.
+- Structural carbon–halide bond discovery using actual atom identities and molecular topology.
+- Structured ambiguity diagnostics identifying competing aliases and source operation indices.
+- Step-specific ambiguity reporting through the CLI.
+- Seven resolution outcomes: `empty`, `pair`, `form-only`, `break-only`, `missing`, `ambiguous`, and `unsupported`.
+- Comprehensive semantic resolution, engine projection, adversarial, and authored-integrity regression tests.
+- Automatic test-suite discovery through `tests/run.js`.
 
 ### Changed
 
-- Supported substitutions use the unique matching donor and methyl halide regardless of declaration order. Ambiguous, incomplete or unsupported sequences suppress automatic inference. Unique standalone operations retain their single arrow.
-- Authored arrows take precedence as a complete list. Generated product aliases use the lowest free suffix.
-- Local tests and CI share one suite discovery command. Warning fixtures use private OS temporary directories.
+- `compile.js` now resolves each step exactly once and distributes the shared resolution to both inference engines.
+- `semantic-engine.js` projects validation warnings and automatic electron-flow arrows from the resolved result.
+- `product-engine.js` projects products, mechanism classifications, and diagnostics from the same resolved result.
+- Supported substitutions select the unique matching nucleophile and methyl-halide substrate independently of declaration order.
+- Ambiguous, incomplete, and unsupported sequences suppress inconsistent automatic inference.
+- Unique standalone operations retain their corresponding automatic arrow.
+- Authored arrows take precedence over the complete automatic arrow list.
+- Generated product aliases use the lowest available numeric suffix.
+- Local testing and GitHub Actions share a single aggregate test command.
+- Warning tests use isolated operating-system temporary directories.
 
 ### Fixed
 
-- Preserve authored and persisted aliases that overlap inherited property names.
-- Use safe registry and atom lookups and escape SVG label text.
+- Declaration-order-dependent participant selection.
+- Inconsistent substrate selection between attack and departure arrows.
+- Product inference failures caused by unrelated competing species.
+- Silent selection between ambiguous molecular occurrences.
+- Generated product aliases overwriting authored species.
+- Incorrect renderer classification of authored aliases beginning with `inferred_`.
+- Loss of authored aliases overlapping inherited JavaScript property names.
+- Inherited-property conflicts during species persistence.
+- Registry and atom lookup failures involving inherited properties.
+- Invalid SVG text serialization for authored fallback labels.
+- Non-finite arrow coordinates caused by inherited atom selectors.
+- Windows test portability issues.
+
+### Architecture
+
+The semantic pipeline now follows:
+
+```text
+.mech source
+    ↓
+  parse.js
+    ↓
+  compile.js
+    ↓
+  MoleculeGraph construction
+    ↓
+  transform-resolution.js
+    ↓
+  Shared resolution
+    ├── Validation warnings
+    ├── Arrow inference
+    └── Product inference
+    ↓
+  Compiled mechanism
+    ↓
+  render.js
+    ↓
+  SVG
+```
+
+The resolver establishes molecular participants and structural sites without mutating molecular graphs, generating products, constructing arrows, or performing I/O.
+
+Inference engines consume resolution results rather than independently selecting molecular participants.
+
+### Design Decisions
+
+- Resolve once, project independently.
+- Preserve authored molecular occurrences and their identities.
+- Discover structural bonds independently of reaction-rule eligibility.
+- Reject ambiguous assignments rather than selecting arbitrary participants.
+- Preserve participant selection across declaration and operation ordering while retaining authored operation order in automatic arrows.
+- Keep semantic resolution independent of rendering geometry.
+- Maintain zero runtime dependencies.
+
+### Compatibility
+
+- Existing DSL grammar remains unchanged.
+- The compiled mechanism structure is preserved.
+- Existing two-argument inference functions remain available through compatibility wrappers.
+- Explicit `arrow()` blocks remain authoritative.
+- Unsupported automatic inference is handled conservatively.
+- Consumers should account for the new structured ambiguity diagnostics and additional validation warnings.
+
+### Verified
+
+| Verification | Result |
+| --- | ---: |
+| Supported semantic benchmark | 928/928 |
+| Paired operation reversals | 928/928 |
+| Resolver unit tests | 124/124 |
+| Engine projection tests | 12/12 |
+| Direct-engine tests | 23/23 |
+| Compiler and CLI edge cases | 43/43 |
+| Authored-integrity tests | 25/25 |
+| Executable test suites | 14/14 |
+| Canonical SVG baseline comparisons | 18/18 |
+| SVG XML and finite-coordinate validation | 18/18 |
+
+The supported semantic benchmark improved from **304/928 (32.76%) to 928/928 (100%)**, correcting all 624 recorded contract failures.
+
+These results measure compliance with the supported semantic contract, not generalized chemical reaction prediction accuracy.
+
+The implementation was verified locally on Windows with Node.js 24.12.0 and through GitHub Actions on Node.js 18 and 20.
+
+### Known Limitations
+
+- Existing arrow-placement, label-clearance, and spatial-layout limitations remain.
+- Some malformed source operations may be discarded during parser recovery.
+- Duplicate species declarations retain their last assigned value.
+- Parser block termination and graph-construction exception handling require further review.
+- Compiled outputs retain some borrowed AST references.
+- Semantic inference remains restricted to supported molecular templates and transform patterns.
+- Atom-conserving molecular graph rewriting and automatic reaction-state evolution remain outside the scope of this release.
+
+### What's Next
+
+- Rendering integrity and electron-flow geometry.
+- Improved molecular and product positioning.
+- Molecular identity and reaction-state construction.
+- Multi-step chemical-state evolution.
 
 ---
 
