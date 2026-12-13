@@ -39,151 +39,55 @@ The project sits at the intersection of chemistry, programming language design, 
 
 ## Architecture
 
-mechlang follows a layered compiler-style pipeline:
+The CLI parses a source file, compiles each step and renders SVG. The compiler constructs a step-local graph map and resolves participants once. Both engines consume that decision. The renderer uses registry coordinates for layout. See [architecture](docs/architecture.md) and [transform resolution](docs/semantic-pipeline.md).
+
+## Semantic resolution (unreleased)
+
+A unique pair of `form C-OH` or `form C-CN` and a matching break can infer two arrows and two product keys. Supported substrates are CH3-F, CH3-Cl, CH3-Br and CH3-I. The corresponding donor must be OH- or CN-.
+
+### Declaration order
+
+```mech
+step {
+  species:
+    n = OH-
+    target = CH3-Br
+    other = CH3-Cl
+  transform {
+    form C-OH
+    break C-Br
+  }
+}
+```
+
+Move `other` above `target` and the attack still runs from `n.O` to `target.C-Br`. Departure runs from that bond to `target.Br`. The products are CH3-OH and Br- in either declaration order. Reversing the two operation lines reverses the arrow list and updates source indices.
+
+### Ambiguity
+
+```mech
+step {
+  species:
+    n = OH-
+    target = CH3-Br
+    twin = CH3-Br
+  transform {
+    form C-OH
+    break C-Br
+  }
+}
+```
+
+The two substrate occurrences prevent automatic arrows and products. The CLI reports
 
 ```text
-.mech source
-    ↓
-  cli.js              → orchestrates I/O
-    ↓
-  parse.js            → AST
-    ↓
-  compile.js          → constructs per-step graphMap (MoleculeGraph)
-    ↓                      orchestrates semantic validation + arrow inference + product inference
-    ↓                      (passes graphMap to semantic-engine.js and product-engine.js)
-  render.js           → SVG string (pure function, no I/O)
-    ↓
-  out/*.svg
+[mechlang] Step 1: Ambiguous transform (substrate: "target", "twin"). Automatic inference skipped.
 ```
 
-* `cli.js` handles file I/O and argument parsing
-* `parse.js` handles syntax only — produces the AST
-* `compile.js` constructs per-step MoleculeGraph instances, orchestrates semantic validation, arrow inference, product inference
-* `molecule-graph.js` provides structural topology (atoms, bonds, charge) as a read-only query interface
-* `semantic-engine.js` validates transforms and infers curved arrows (receives graphMap from compile)
-* `product-engine.js` performs heuristic product synthesis (receives graphMap from compile)
-* `render.js` handles visualization only — receives pre-compiled mechanism data
-* `molecules.js` provides the static coordinate registry for rendering layout
+The compiled `ambiguous-transform` diagnostic includes a `groups` array. Here the group has role `substrate`, zero-based `transformIndex` 1 and aliases `["target", "twin"]`.
 
-The renderer is driven entirely by compiled mechanism data — not by hardcoded geometry. Chemistry reasoning never lives in the renderer.
+A standalone form needs one matching donor and one eligible substrate across all supported halides. A standalone break needs only one matching substrate. Each successful standalone operation supplies one arrow and no products. A failed pair supplies no partial inference. Repeated or additional operations prevent automatic inference.
 
----
-
-## Example
-
-```mech
-step {
-  species:
-    nucleophile = CN-
-    electrophile = CH3-Br
-
-  arrow(
-    curved,
-    from = nucleophile.C,
-    to   = electrophile.C-Br
-  )
-}
-```
-
----
-
-## Semantic Transform Blocks (v0.14)
-
-MechLang supports semantic bond operations independent from rendering:
-
-```mech
-step {
-  species:
-    nuc = CN-
-    sub = CH3-Br
-
-  transform {
-    form C-CN
-    break C-Br
-  }
-}
-```
-
-Transforms describe chemical state changes semantically rather than manually specifying SVG arrow geometry.
-
-Current supported operations:
-
-* `form A-B`
-* `break A-B`
-
-Transforms are parsed into structured AST operations independent from rendering and can be validated and interpreted by the semantic engine.
-
----
-
-## Automatic Arrow Inference
-
-The semantic engine can infer curved-arrow electron flow automatically from transform operations.
-
-Example:
-
-```mech
-transform {
-  form C-CN
-  break C-Br
-}
-```
-
-can automatically generate:
-
-* nucleophilic attack arrows
-* leaving-group departure arrows
-
-without explicit `arrow()` declarations.
-
-Explicit arrows remain fully supported.
-
----
-
-## Heuristic Product Inference (v0.15)
-
-MechLang now infers products for supported reaction patterns, starting with SN2-style substitution.
-
-Example:
-
-```mech
-step {
-  species:
-    nuc = CN-
-    sub = CH3-Br
-
-  transform {
-    form C-CN
-    break C-Br
-  }
-}
-```
-
-can automatically render as:
-
-* `CH3-CN`
-* `Br-`
-
-without explicit product declarations.
-
-This is heuristic rather than full graph rewriting. It is intended as the first step toward reaction-state synthesis.
-
----
-
-## Semantic Diagnostics
-
-MechLang includes compiler-style semantic validation warnings.
-
-Examples:
-
-* missing nucleophile detection
-* invalid break transform detection
-* missing bond validation
-
-Warnings never crash rendering.
-
-SVG output is still produced whenever possible.
-
----
+A nonempty authored arrow list takes precedence in full. It cannot break a tie for product inference. The compiler preserves authored names, including `__proto__` and `inferred_0`, and allocates each product the lowest unused `inferred_N` suffix. Explicit `persist:` declarations carry authored species forward. Inferred display products do not evolve into the next step's chemical state.
 
 ## Current Scope
 
@@ -226,7 +130,7 @@ These limitations are intentional to keep the semantic architecture stable befor
 
 All arrows must appear inside a `step { }` block.
 
-A step represents a single elementary reaction event where all arrows occur simultaneously.
+A step groups arrows for one illustrated event. The parser can accept misplaced lines after a closing brace, so keep each event inside its own block.
 
 Arrows outside steps are invalid.
 
@@ -240,17 +144,19 @@ Each `step {}` defines a self-contained semantic context:
 * Arrows may reference only species within the same step
 * Arrow resolution is deterministic and local
 
-### Syntax
+For example, an authored arrow can target a bond midpoint.
 
 ```mech
-step:
-species:
-sub = CH3-Br
-nuc = CN-
-
-transform:
-form C-CN
-break C-Br
+step {
+  species:
+    nuc = CN-
+    sub = CH3-Br
+  arrow(
+    curved,
+    from = nuc.C,
+    to = sub.C-Br
+  )
+}
 ```
 
 Semantic Rules:
@@ -276,19 +182,9 @@ Persistent species are resolved during parsing before rendering.
 
 ## Testing
 
-Run semantic-engine tests:
+With Node.js 18 or later, run `npm test`. The runner discovers each `tests/*.test.js` suite once. CI uses the same command on Node 18 and 20. There are no runtime dependencies.
 
-```bash
-node tests/semantic-engine.test.js
-```
-
-Run product-engine tests:
-
-```bash
-node tests/product-engine.test.js
-```
-
-Render example mechanisms:
+Render an example with
 
 ```bash
 node src/cli.js examples/sn2.mech
