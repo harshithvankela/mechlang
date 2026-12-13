@@ -41,6 +41,13 @@
  *   - Rendering support may be added in future versions.
  */
 
+function defineSpecies(species, alias, value) {
+  // Keep an ordinary object without invoking inherited setters such as __proto__.
+  Object.defineProperty(species, alias, {
+    value, enumerable: true, writable: true, configurable: true
+  });
+}
+
 export function parseMechlang(input) {
   const lines = input
     .split("\n")
@@ -166,7 +173,7 @@ export function parseMechlang(input) {
         continue;
       }
 
-      currentStep.species[key] = value;
+      defineSpecies(currentStep.species, key, value);
       continue;
     }
 
@@ -295,22 +302,21 @@ export function parseMechlang(input) {
 
     for (const alias of curr.persist) {
 
-      if (curr.species[alias]) {
+      if (Object.hasOwn(curr.species, alias)) {
         console.warn(
           `[mechlang] persist alias "${alias}" already declared in species block — skipping.`
         );
         continue;
       }
 
-      if (!prev.species[alias]) {
+      if (!Object.hasOwn(prev.species, alias)) {
         console.warn(
           `[mechlang] persist alias "${alias}" not found in previous step — skipping.`
         );
         continue;
       }
 
-      curr.species[alias] =
-        prev.species[alias];
+      defineSpecies(curr.species, alias, prev.species[alias]);
     }
   }
 
