@@ -7,7 +7,7 @@ const KNOWN_ELEMENTS = new Set([
 ]);
 
 function extractElement(atomId, labels) {
-  if (labels && labels[atomId]) {
+  if (labels && Object.hasOwn(labels, atomId)) {
     return labels[atomId];
   }
 
@@ -71,12 +71,11 @@ export class MoleculeGraph {
   }
 
   static fromRegistry(name) {
-    const entry = moleculeRegistry[name];
-
-    if (!entry) {
+    if (!Object.hasOwn(moleculeRegistry, name)) {
       throw new Error(`[MoleculeGraph] Unknown registry key: "${name}"`);
     }
 
+    const entry = moleculeRegistry[name];
     const labels = entry.labels || null;
 
     const atoms = Object.keys(entry.atoms).map(id => ({
