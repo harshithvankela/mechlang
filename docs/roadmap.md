@@ -47,7 +47,7 @@ as LaTeX and obtain correct, scalable diagrams without thinking about geometry.
 ### D.3 — Arrow-to-Bond Intelligence ✅
 - Arrow endpoints snap to named atoms via dot notation (`role.atom`)
 - Bond midpoint targeting via `role.A-B`
-- `from` resolves to bond midpoint, `to` resolves to primary atom
+- Both bond endpoints use the midpoint
 
 ### D.4 — Multiple Arrows ✅
 - Multi-step mechanisms via `step {}` blocks
@@ -78,7 +78,7 @@ as LaTeX and obtain correct, scalable diagrams without thinking about geometry.
 - Dynamic canvas width
 
 ### L.3 — Molecule Registry ✅
-- 31 molecules across 6 categories
+- 30 registry templates
 - Standalone `molecules.js`
 - Alias resolution: role names → registry keys
 
@@ -119,7 +119,7 @@ as LaTeX and obtain correct, scalable diagrams without thinking about geometry.
 
 ### P.2 — Product Rendering ✅
 - Render inferred products automatically
-- Optional explicit override support
+- Explicit arrow precedence
 
 ### P.3 — Reaction-State Engine Groundwork ✅
 - Foundation for future graph-based chemistry mutation
@@ -151,7 +151,13 @@ as LaTeX and obtain correct, scalable diagrams without thinking about geometry.
 
 ---
 
-## Phase 7 — Reaction-State Construction (v0.18+)
+## Phase 7 — Semantic Resolution (v0.18, unreleased)
+
+- Resolve each step once and share the result across both engines.
+- Preserve authored species and explicit arrows. Report ties by alias and operation index.
+- Verify the supported substitution contract and both canonical layouts.
+
+## Future work — Reaction-state construction
 
 ### R.1 — Reaction-State Representation
 - Structured before/transition/after states

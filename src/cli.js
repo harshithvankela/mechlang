@@ -17,6 +17,14 @@ const source = readFileSync(mechFile, 'utf8');
 const ast = parseMechlang(source);
 const mechanism = compile(ast);
 
+for (const [index, step] of mechanism.steps.entries()) {
+  for (const diagnostic of step.diagnostics) {
+    if (diagnostic.type === 'ambiguous-transform') {
+      console.warn(`[mechlang] Step ${index + 1}: ${diagnostic.message}`);
+    }
+  }
+}
+
 const svg = render(mechanism, layoutHorizontal);
 
 const baseName = path.basename(mechFile, '.mech');

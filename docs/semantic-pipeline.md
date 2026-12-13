@@ -1,198 +1,45 @@
-# MechLang Semantic Pipeline
+# Transform resolution
 
-This document defines the semantic execution pipeline of MechLang.
+## One decision per step
 
-Its purpose is to preserve architectural boundaries as the language evolves from:
-- mechanism rendering
-into:
-- semantic chemistry computation.
+After parsing and explicit persistence, `compile` builds a map of registry keys to molecular graphs. Distinct aliases represent distinct occurrences, even when they share a graph. The compiler calls `resolveTransforms(step, graphMap)` once. Its result stays internal.
 
----
+| Consumer | Responsibility |
+| --- | --- |
+| `emitTransformWarnings(result)` | Print ordered validation facts once per step |
+| `arrowsFromResolution(result)` | Project automatic arrows using the selected aliases and actual atom IDs |
+| `productsFromResolution(result)` | Return product keys, mechanism and structured diagnostics |
 
-# Core Philosophy
+Direct callers can still use `validateTransforms`, `inferArrowsFromTransforms` and `inferProducts` with `(step, graphMap)`. Each wrapper resolves independently. The direct arrow helper returns automatic suggestions even if the caller supplied arrows. During compilation a nonempty authored list replaces the entire suggestion list. Product eligibility is independent of authored arrows.
 
-MechLang separates:
-- semantic meaning
-from:
-- visual rendering.
+## Supported requests
 
-The renderer must never own chemistry reasoning.
+The supported form operations are `form C-OH` and `form C-CN`. A supported break is `break C-X` with X equal to F, Cl, Br or I. Tokens are case-sensitive and ordered. One form and one break may appear in either order.
 
-Semantic layers must remain deterministic, testable, and independent from SVG generation.
+`findCarbonHalideBonds` follows connected edges by element in either storage direction and preserves local IDs and order. Eligibility additionally requires the exact registry representation.
 
----
+- OH- has charge −1, one oxygen and no edges. Attack originates at oxygen.
+- CN- has charge −1, one carbon and one nitrogen joined by one order-1 edge in the simplified template. Attack originates at carbon.
+- CH3-X is neutral with one carbon, one matching halogen and only their single bond.
 
-# Execution Pipeline
+A free halide cannot supply a site. Another molecule with a relevant out-of-scope site prevents automatic selection. A missing unrelated graph can be ignored. Its structure cannot be examined.
 
-```text
-.mech source
-    ↓
-cli.js              → I/O orchestration
-    ↓
-parse.js            → AST
-    ↓
-compile.js          → constructs per-step graphMap (MoleculeGraph instances)
-    │                  orchestrates semantic layers:
-    ├── semantic-engine.js  → validation + arrow inference (receives graphMap)
-    └── product-engine.js   → product synthesis (receives graphMap)
-    ↓
-render.js           → SVG (pure function, no I/O; uses molecules.js for coords only)
-    ↓
-out/*.svg
-```
+| Resolution | Automatic arrows | Product result |
+| --- | --- | --- |
+| empty | None | No diagnostic |
+| pair | Attack and departure in source order | SN2, CH3-OH or CH3-CN followed by X- |
+| form-only | Attack if the donor and substrate are unique across all supported halides | Generic diagnostic |
+| break-only | Departure for the unique matching substrate, regardless of donors | Generic diagnostic |
+| missing | None | Generic diagnostic |
+| ambiguous | None | One ambiguity diagnostic |
+| unsupported | None | Generic diagnostic |
 
----
+Only a pair supplies products. Other results have a null mechanism. The generic diagnostic is `unsupported-transform` with message `Unable to infer products for transform sequence.`
 
-# Layer Responsibilities
+## Failure priority and diagnostics
 
-## parse.js
+Absent, null and empty transform arrays are empty. Malformed or unsupported sequences, including duplicates and extra operations, fail as a whole. Next come relevant unavailable or inconsistently named graphs, then ineligible structures, missing roles, ambiguity and finally unencodable selected references. A dotted alias or hyphenated local atom ID cannot be used in automatic references. Missing results retain any other role's ambiguity internally.
 
-Responsible for:
-- tokenization
-- syntax parsing
-- AST generation
+The resolver returns warning facts. Validation prints deduplicated missing nucleophiles, then missing bonds, then at most one skip warning for rejected recognized work. The CLI prints only structured ambiguity messages after compilation and before rendering, once per affected step with a one-based step number. The diagnostic groups list nucleophile before substrate, sorted aliases in ordinal order and zero-based source indices. Reversing operations changes indices and arrow order. Reordering declarations can change layout while preserving semantic selection.
 
-Must NOT:
-- infer chemistry
-- render SVG
-- mutate reaction state
-
-Output:
-- structured AST
-
----
-
-## semantic-engine.js
-
-Receives `(step, graphMap)` from compile.js. Uses MoleculeGraph topology for validation.
-
-Responsible for:
-- semantic transform validation
-- arrow inference
-- semantic diagnostics
-
-Examples:
-- missing nucleophile warnings
-- invalid bond break warnings
-- inferred curved arrows
-
-Must NOT:
-- render SVG
-- synthesize products
-- mutate molecular graphs
-- construct MoleculeGraph instances
-
-Output:
-- semantic annotations
-- inferred arrows
-- diagnostics
-
----
-
-## product-engine.js
-
-Receives `(step, graphMap)` from compile.js. Uses MoleculeGraph topology for species classification.
-
-Responsible for:
-- inferred product synthesis
-- species role classification via structural queries
-- reaction-state output generation
-- deterministic heuristic chemistry inference
-
-Examples:
-- SN2 substitution products
-- leaving-group generation
-
-Must remain:
-- deterministic
-- architecture-first
-- independent from rendering
-
-Must NOT:
-- generate SVG
-- mutate renderer state
-- construct MoleculeGraph instances
-
-Output:
-- inferred product molecule keys
-
----
-
-## render.js
-
-Responsible for:
-- SVG generation
-- layout
-- geometry
-- visualization
-
-Renderer consumes:
-- AST
-- semantic annotations
-- inferred products
-
-Renderer must remain visualization-only.
-
-Renderer must NOT:
-- infer chemistry
-- validate transforms
-- synthesize products
-
----
-
-# Architectural Rules
-
-## Semantic reasoning must remain outside rendering
-
-Never place chemistry inference inside:
-
-```text
-render.js
-```
-
----
-
-## Product inference must remain independent
-
-Do not merge:
-- semantic validation
-and:
-- product synthesis
-
-into the same module.
-
----
-
-## Determinism over complexity
-
-MechLang currently prioritizes:
-- deterministic outputs
-- architectural clarity
-- semantic stability
-
-over:
-- full chemistry simulation.
-
-Graph rewriting and molecular mutation are intentionally deferred until semantic boundaries stabilize.
-
----
-
-# Long-Term Direction
-
-Planned future evolution:
-
-```text
-semantic transforms
-    ↓
-reaction-state synthesis
-    ↓
-graph mutation
-    ↓
-intermediate-state transitions
-    ↓
-semantic chemistry computation
-```
-
-This progression is intentional and incremental.
-
-Architecture stability currently matters more than chemistry complexity.
+The parser may discard malformed lines or truncate extra bond suffixes before resolution. Duplicate declarations of the same alias collapse to the last value. The compiler cannot recover those original lines. This heuristic supports drawing a narrow substitution pattern. Graph rewriting, atom conservation and propagation of inferred products across steps remain outside its scope.

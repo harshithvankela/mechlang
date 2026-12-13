@@ -6,7 +6,7 @@ interfaces must be reflected here.
 
 ---
 
-## AST Contract (parse.js → semantic-engine.js → product-engine.js → render.js)
+## AST Contract (parse.js → compile.js → render.js)
 
 `parse.js` exports one function:
 ```js
@@ -40,8 +40,8 @@ Transform {
 
 ### Parser Guarantees
 - Never throws — emits `console.warn` and skips malformed input
-- Returns `{ steps: [] }` for empty or invalid input
-- `species` values are raw strings — registry resolution is the renderer's job
+- Returns `{ steps: [] }` for input containing no recognized steps
+- `species` values are raw strings — the compiler builds graphs and the renderer looks up drawing templates
 - Arrow `from`/`to` are raw strings — dot notation parsing is the renderer's job
 - After the persistence post-pass, `species` on each step is fully resolved —
   persisted aliases are already merged in, renderer sees no difference
@@ -74,49 +74,9 @@ Molecule {
 
 ---
 
-## Semantic Engine Contract (semantic-engine.js)
+## Semantic boundary
 
-`semantic-engine.js` exports:
-```js
-export function validateTransforms(step, graphMap): void
-export function inferArrowsFromTransforms(step, graphMap): Arrow[]
-```
-
-Where `graphMap` is `Map<string, MoleculeGraph>` — constructed and owned by compile.js.
-
-### Semantic Guarantees
-- `validateTransforms()` emits warnings only; it never throws
-- `inferArrowsFromTransforms()` returns deterministic inferred arrow descriptors
-- Inferred arrows may be combined with explicit arrows in the renderer
-- Semantic inference never mutates SVG or layout state
-- Never constructs MoleculeGraph instances — receives them via graphMap
-
----
-
-## Product Engine Contract (product-engine.js)
-
-`product-engine.js` exports:
-```js
-export function inferProducts(step, graphMap): {
-  inferred: boolean,
-  mechanism: string | null,
-  products: string[],
-  diagnostics: Array<{ type: string, message: string }>
-}
-```
-
-Where `graphMap` is `Map<string, MoleculeGraph>` — constructed and owned by compile.js.
-
-### Product Guarantees
-- `inferProducts()` is deterministic
-- It performs heuristic product synthesis only
-- It never mutates renderer state
-- It never emits SVG
-- It never rewrites molecular graphs
-- It never constructs MoleculeGraph instances — receives them via graphMap
-- It returns product molecule keys ready to be merged into a renderable step
-
----
+The compiler calls the [transform resolver](semantic-pipeline.md) once per step. The engines project arrows, products and diagnostics from its result. The renderer receives compiled steps. A nonempty authored arrow list replaces all automatic arrows for that step.
 
 ## Compile Contract (compile.js)
 
@@ -131,29 +91,31 @@ export function compile(ast): CompiledMechanism
   steps: CompiledStep[]
 }
 
+AmbiguityGroup { role: "nucleophile" | "substrate", transformIndex: 0 | 1, aliases: string[] }
+
 CompiledStep {
-  species:          { [alias: string]: string }   // includes inferred products as inferred_0, inferred_1, ...
+  species:          { [alias: string]: string }   // includes products in free inferred_N slots
   originalSpecies:  { [alias: string]: string }   // original species without inferred products
   arrows:           Arrow[]                       // explicit or inferred
   transforms:       Transform[]
   mechanism:        string | null                 // e.g. "SN2" if inferred
-  diagnostics:      Array<{ type: string, message: string }>
+  diagnostics:      Array<{ type: string, message: string, groups?: AmbiguityGroup[] }>
 }
 ```
 
 ### Compile Guarantees
 - Deterministic output for identical AST input
-- Calls `validateTransforms()` — emits warnings only, never throws
+- Emits ordered warning facts through `emitTransformWarnings`
 - Infers arrows from transforms when `step.arrows` is empty
-- Infers products and merges into species as `inferred_0`, `inferred_1`, ...
-- Never performs I/O or generates SVG
+- Allocates the lowest free `inferred_N` suffix for each product
+- Leaves file I/O to the CLI and SVG generation to the renderer
 - Never mutates the input AST
 
 ---
 
 ## Renderer Contract (render.js)
 
-`render.js` exports a pure function — it performs no I/O and has no side effects.
+`render.js` returns SVG and warns when skipping incomplete arrows.
 CLI orchestration (file reading, writing, directory creation) lives in `src/cli.js`.
 
 ```js
@@ -182,11 +144,11 @@ node src/cli.js <file.mech> [--layout=horizontal]
 
 **Arrow position resolution:**
 - `from` role on bond ref (`role.A-B`) → bond midpoint between A and B
-- `to` role on bond ref (`role.A-B`) → primary atom A
+- `to` role on bond ref (`role.A-B`) → bond midpoint between A and B
 - The renderer may apply a local routing adjustment for inferred leaving-group arrows to keep the SVG readable, but it must not invert arrow direction
 
 **Atom label rendering:**
-- White `<rect>` background precedes every `<text>` label
+- Each known atom label has a white background rectangle. Fallback labels and charge annotations use separate text elements.
 - Label text uses `mol.labels[key]` if present, else `key`
 - Font: `sans-serif`, size `14px`, `text-anchor="middle"`, `dominant-baseline="middle"`
 
@@ -200,7 +162,7 @@ node src/cli.js <file.mech> [--layout=horizontal]
 - Double bond: two `<line>` elements offset ±3px perpendicular to bond axis
 
 **Canvas sizing:**
-- Width and height computed from max atom position + `PADDING * 2`
+- Width and height computed from maximum molecule origin + `PADDING * 2`
 - Dynamic in both layout modes
 
 ### Semantic Boundary
@@ -223,11 +185,8 @@ by order of first appearance across all steps. Used only for ordering.
 
 `computePositions(ast, horizontal, laneMap)` computes per-step positions
 using local re-indexing:
-- Persistent aliases sorted first by global lane order
-- New aliases packed consecutively after persistent ones
-- Local index `0,1,2,...` assigned to sorted order within each step
-- Inferred products are assigned positions as renderable species
-- Eliminates gap accumulation from global lane indices
+- An own key of `originalSpecies` is authored, including names beginning with `inferred_`. Legacy objects lacking that map use the prefix fallback.
+- Reactants and products are each ordered by global lane and packed locally in separate regions.
 
 ---
 
@@ -235,7 +194,7 @@ using local re-indexing:
 
 | Input | `from` role resolves to | `to` role resolves to |
 |---|---|---|
-| `role.A-B` | Bond midpoint between A and B | Atom A |
+| `role.A-B` | Bond midpoint between A and B | Bond midpoint between A and B |
 | `role.atomLabel` | Atom at `atomLabel` | Atom at `atomLabel` |
 | `role` (no dot) | First atom in molecule | First atom in molecule |
 

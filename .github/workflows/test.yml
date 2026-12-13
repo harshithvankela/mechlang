@@ -22,18 +22,8 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      - name: Install dependencies
-        run: npm install
-
       - name: Run tests
-        run: |
-          node tests/parse.test.js
-          node tests/semantic-engine.test.js
-          node tests/product-engine.test.js
-          node tests/compile.test.js
-          node tests/molecule-graph.test.js
-          node tests/render.test.js
-          node tests/warnings.test.js
+        run: npm test
 
       - name: Verify renderer
         run: |

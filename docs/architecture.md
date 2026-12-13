@@ -14,9 +14,9 @@ responsibilities of each component in the pipeline.
   parse.js        → AST (with persistence post-pass)
       ↓
   compile.js      → constructs per-step graphMap (MoleculeGraph instances)
-      ↓               orchestrates semantic validation + arrow inference + product inference
-      ↓               (passes graphMap to semantic-engine.js and product-engine.js)
-  render.js       → SVG string (pure function, no I/O)
+      ↓               resolveTransforms once per step
+      ↓               validation, arrow and product projections
+  render.js       → SVG string
       ↓
   out/*.svg       → browser / export
 ```
@@ -25,10 +25,11 @@ The pipeline is strictly layered.
 
 - `cli.js` handles I/O and wires the pipeline
 - `parse.js` handles syntax only
-- `compile.js` constructs MoleculeGraph instances per step, orchestrates chemistry reasoning (passes graphMap to semantic-engine and product-engine)
+- `compile.js` constructs MoleculeGraph instances per step, orchestrates chemistry reasoning using one shared resolution
 - `molecule-graph.js` provides structural topology queries (atoms, bonds, charge) — read-only, no coordinates
-- `semantic-engine.js` validates transforms and infers arrows (receives graphMap from compile)
-- `product-engine.js` performs heuristic product synthesis (receives graphMap from compile)
+- `transform-resolution.js` selects occurrences and structural sites and collects warning facts
+- `semantic-engine.js` emits validation warnings and projects automatic arrows
+- `product-engine.js` performs heuristic product synthesis from the same resolution
 - `render.js` handles visualization only — uses molecules.js coordinates, never imports molecule-graph
 
 No component reaches backward across layers.
@@ -99,65 +100,16 @@ Factory: `MoleculeGraph.fromRegistry(name)` constructs a graph from a `molecules
 
 MoleculeGraph stores topology only — no coordinates. The renderer never imports this module.
 
-### `src/semantic-engine.js`
+### Resolution and compilation
 
-Receives a step and a `graphMap` (Map of molecule key → MoleculeGraph) from compile.js.
-Performs chemistry-semantic reasoning using graph topology.
+The compiler constructs one graph per available registry key in the step. The resolver considers each alias separately, including multiple occurrences of one template. It determines a unique supported assignment or explains why selection failed. See the [semantic pipeline](semantic-pipeline.md) for eligibility, failure precedence and direct-call wrappers.
 
-Responsibilities:
-- Infer curved-arrow electron flow from transform semantics
-- Validate semantic transform consistency
-- Emit compiler-style warnings for invalid semantic operations
-- Remain independent from SVG rendering
-- Never construct MoleculeGraph instances (receives them via graphMap)
-
-Current supported inference patterns:
-- SN2 nucleophilic attack
-- Leaving-group departure
-
-The semantic engine is deterministic and heuristic-driven.
-It is intentionally not yet a full graph-rewrite chemistry system.
-
-### `src/product-engine.js`
-
-Receives a step and a `graphMap` (Map of molecule key → MoleculeGraph) from compile.js.
-Uses graph topology (neighbors, getAtom) for species classification.
-
-Responsibilities:
-- Infer heuristic substitution products from transform operations
-- Classify species roles (nucleophile, electrophile, leaving group) via structural queries
-- Synthesize product molecule keys
-- Remain independent from rendering
-- Never construct MoleculeGraph instances (receives them via graphMap)
-
-Current supported inference patterns:
-- SN2 product synthesis
-- leaving-group emission
-
-The product engine is deterministic and heuristic-driven.
-It is intentionally not yet a full graph-rewrite chemistry system.
-
-### `src/compile.js`
-
-Owns MoleculeGraph construction and lifetime. Constructs a per-step `graphMap`
-(`Map<string, MoleculeGraph>`) from the step's species, then passes it to both engines.
-
-Consumes the raw AST from `parse.js` and produces a compiled mechanism
-with fully resolved species, arrows, and products ready for rendering.
-
-Responsibilities:
-- Construct `graphMap` for each step (unknown molecules are silently skipped — graceful degradation)
-- Run `validateTransforms(step, graphMap)` on each step
-- Infer arrows from transforms when no explicit arrows exist
-- Infer products and merge them into the species map
-- Produce a compiled representation consumed by `render.js`
-
-The compile step never renders SVG or performs I/O.
+The compiler passes the result to the semantic and product engines. It emits validation warnings, preserves a nonempty authored arrow list and otherwise projects automatic arrows. Generated products occupy the lowest available inferred suffixes in product order. The returned step contains only `species`, `originalSpecies`, `arrows`, `transforms`, `mechanism` and `diagnostics`. The CLI reports ambiguity diagnostics before rendering.
 
 ### `src/render.js`
 
 Consumes compiled mechanism data. Produces a complete SVG string.
-Exported as `render(mechanism, horizontal)` — a pure function with no I/O.
+`render(mechanism, horizontal)` warns on incomplete arrow endpoints.
 The renderer is fully blind to persistence mechanics — it sees only a
 fully resolved species map per step.
 
@@ -190,7 +142,7 @@ step {
 - `persist:` carries named roles forward from the previous step (comma-separated)
 - `species:` maps role names to molecule registry keys
 - `arrow()` targets use dot notation: `role.atomLabel`
-- Bond midpoints: `role.A-B` — `from` resolves to bond midpoint, `to` resolves to atom A
+- Bond midpoints: `role.A-B` — both endpoints use the midpoint
 - Multiple arrows per step supported
 
 ---
@@ -234,7 +186,7 @@ sees a complete, self-contained species map per step — no hidden state.
 
 ## Arrow Direction Contract
 
-Arrow direction is **always derived from the AST**, never from geometry.
+Compiled arrow references determine direction. Inferred leaving arrows use a local offset near the departing atom.
 
 - `from` atom coords → SVG path start (`M x1 y1`)
 - `to` atom coords → SVG path end (where `marker-end` lands)

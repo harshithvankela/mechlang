@@ -8,12 +8,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-### Planned (v0.18+)
+### Added
 
-* transition-state construction
-* intermediate-state representation
-* multi-step reaction synthesis
-* resonance and state propagation
+- Semantic Resolution (Single Source of Truth) resolves each parsed step once for validation, arrows and products.
+- Structured ambiguity diagnostics identify competing aliases and source operation indices. The CLI reports each affected step.
+
+### Changed
+
+- Supported substitutions use the unique matching donor and methyl halide regardless of declaration order. Ambiguous, incomplete or unsupported sequences suppress automatic inference. Unique standalone operations retain their single arrow.
+- Authored arrows take precedence as a complete list. Generated product aliases use the lowest free suffix.
+- Local tests and CI share one suite discovery command. Warning fixtures use private OS temporary directories.
+
+### Fixed
+
+- Preserve authored and persisted aliases that overlap inherited property names.
+- Use safe registry and atom lookups and escape SVG label text.
 
 ---
 

@@ -10,7 +10,7 @@ The primary reference example.
 
 Demonstrates:
 - Single-step reaction
-- Reactants and products
+- Hydroxide, methyl bromide and an authored leaving ion
 - Curved-arrow electron flow
 - Atom-based anchor resolution
 
@@ -79,16 +79,16 @@ A step-wise SN1-style example.
 
 Used to test:
 - Multi-step sequencing
-- Persistent intermediates
+- Independently declared species in each step
 - Step-separated arrow flow
 
 ### sn2_steps.mech
 
-A step-wise SN2 example.
+A single authored cyanide attack on methyl bromide. Despite the filename this file contains one step.
 
 Used to test:
 - Step-aware arrow resolution
-- Multi-step layout stability
+- A single bond target
 
 ### double_bond_test.mech
 
@@ -98,6 +98,12 @@ Used to test:
 - `C=C` and `C=O` rendering
 - Bond order handling
 - Label aliasing for duplicated atoms
+
+## Reading transform output
+
+Run `node src/cli.js examples/transform_test.mech` and repeat with `--layout=horizontal`. The unique CN- and CH3-Br pair yields attack and departure arrows, CH3-CN and Br-. In `transform_warning_test.mech`, the requested donor and C-Cl bond are absent. The renderer draws the declared substrate without automatic arrows or products.
+
+The [README examples](../README.md#declaration-order) show how to add a competing halide or a duplicate occurrence. Only `persistence_test.mech` uses explicit carry-forward here. Drawn intermediates and products are illustrative templates.
 
 ## Notes
 
