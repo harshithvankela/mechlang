@@ -1,6 +1,6 @@
 {
   "name": "mechlang",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "type": "module",
   "scripts": {
     "render": "node src/cli.js",
