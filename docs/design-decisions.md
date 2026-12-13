@@ -32,7 +32,7 @@ MechLang is a communication tool, not a molecular visualizer.
 ## 3. Arrow direction is always AST-derived, never geometry-derived
 
 **Decision:** The `from` and `to` coordinates for curved arrows are always
-taken directly from the AST. Geometry (dx, dy) only controls bowing
+determined by compiled arrow references. Geometry (dx, dy) only controls bowing
 direction — never which end the arrowhead lands on.
 
 **Why:** Geometry-based sorting (e.g. "left atom = start") produces
@@ -152,7 +152,7 @@ one line per step, comma-separated for multiple aliases.
 ## 13. Heuristic product inference is its own semantic layer
 
 **Decision:** Product inference lives in `product-engine.js` and is
-consumed by `render.js`, but it does not belong inside rendering itself
+consumed by `compile.js`, but it does not belong inside rendering itself
 or inside the arrow-inference layer.
 
 **Why:** Rendering must stay visual-only. Arrow inference tells the
@@ -183,12 +183,12 @@ that chemistry reasoning never lives in the renderer.
 
 **Decision:** Only `compile.js` constructs MoleculeGraph instances (via
 `MoleculeGraph.fromRegistry()`). It builds a per-step `graphMap` and
-passes it to both `semantic-engine.js` and `product-engine.js`. The
+passes it to `resolveTransforms` once. Both engines consume its result. The
 engines never import or construct MoleculeGraph themselves.
 
 **Why:** Single ownership prevents graph instances from proliferating
 across layers. It makes the data-flow direction explicit (compile →
-engines), prevents circular imports, and ensures unknown-molecule
+resolver → engines), prevents circular imports, and ensures unknown-molecule
 handling (graceful skip) happens in one place. If graph construction
 logic ever changes (e.g. caching, alternative sources), only compile.js
 needs to be updated.
