@@ -1,12 +1,6 @@
-import {
-  validateTransforms,
-  inferArrowsFromTransforms
-} from './semantic-engine.js';
-
-import {
-  inferProducts
-} from './product-engine.js';
-
+import { resolveTransforms } from './transform-resolution.js';
+import { emitTransformWarnings, arrowsFromResolution } from './semantic-engine.js';
+import { productsFromResolution } from './product-engine.js';
 import { MoleculeGraph } from './molecule-graph.js';
 
 export function compile(ast) {
@@ -23,20 +17,24 @@ export function compile(ast) {
       }
     }
 
-    validateTransforms(step, graphMap);
+    const resolution = resolveTransforms(step, graphMap);
+    emitTransformWarnings(resolution);
 
     const species = { ...step.species };
-    const inference = inferProducts(step, graphMap);
+    const inference = productsFromResolution(resolution);
 
     if (inference.inferred) {
-      inference.products.forEach((product, index) => {
+      let index = 0;
+      for (const product of inference.products) {
+        while (Object.hasOwn(species, `inferred_${index}`)) index++;
         species[`inferred_${index}`] = product;
-      });
+        index++;
+      }
     }
 
     const arrows = step.arrows.length > 0
       ? step.arrows
-      : inferArrowsFromTransforms(step, graphMap);
+      : arrowsFromResolution(resolution);
 
     return {
       species,
