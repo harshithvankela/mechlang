@@ -1,6 +1,9 @@
 import assert from 'assert';
-import { execSync } from 'child_process';
-import { writeFileSync, unlinkSync, readFileSync, existsSync } from 'fs';
+import { spawnSync } from 'node:child_process';
+import { writeFileSync, mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseMechlang } from '../src/parse.js';
 import { validateTransforms } from '../src/semantic-engine.js';
 import { buildGraphMap } from './test-utils.js';
@@ -15,6 +18,20 @@ function captureWarns(fn) {
     console.warn = original;
   }
   return warnings;
+}
+
+function withCliFixture(source, check) {
+  const dir = mkdtempSync(join(tmpdir(), 'mechlang-warnings-'));
+  try {
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    writeFileSync(join(dir, 'case.mech'), source);
+    const run = spawnSync(process.execPath, [cli, 'case.mech'], { cwd: dir, encoding: 'utf8' });
+    if (run.error) throw run.error;
+    assert.equal(run.status, 0, run.stderr);
+    check(join(dir, 'out', 'case.svg'), run.stdout + run.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function runTests() {
@@ -131,29 +148,19 @@ step {
   // ───────────────────────────────────────────────────────────────────────
 
   {
-    const tempMech = '/tmp/_test_unknown_mol.mech';
-    writeFileSync(tempMech, `
+    withCliFixture(`
 step {
   species:
     x = UNKNOWN_MOLECULE
 }
-    `);
+    `, (output) => {
 
-    try {
-      execSync(`node src/cli.js ${tempMech}`, {
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'pipe']
-      });
-
-      const svg = readFileSync('out/_test_unknown_mol.svg', 'utf8');
+      const svg = readFileSync(output, 'utf8');
       assert.ok(
         svg.includes('[x?]'),
         'Unknown molecule should render red fallback label [alias?]'
       );
-    } finally {
-      unlinkSync(tempMech);
-      try { unlinkSync('out/_test_unknown_mol.svg'); } catch {}
-    }
+    });
   }
 
   // ───────────────────────────────────────────────────────────────────────
@@ -161,8 +168,7 @@ step {
   // ───────────────────────────────────────────────────────────────────────
 
   {
-    const tempMech = '/tmp/_test_bad_arrow.mech';
-    writeFileSync(tempMech, `
+    withCliFixture(`
 step {
   species:
     nuc = CN-
@@ -172,12 +178,7 @@ step {
     from = nuc.C
   )
 }
-    `);
-
-    try {
-      const result = execSync(`node src/cli.js ${tempMech} 2>&1`, {
-        encoding: 'utf8'
-      });
+    `, (output, result) => {
 
       assert.ok(
         result.includes('missing') || result.includes('skipping'),
@@ -185,13 +186,10 @@ step {
       );
 
       assert.ok(
-        existsSync('out/_test_bad_arrow.svg'),
+        existsSync(output),
         'Renderer should still produce output despite malformed arrow'
       );
-    } finally {
-      unlinkSync(tempMech);
-      try { unlinkSync('out/_test_bad_arrow.svg'); } catch {}
-    }
+    });
   }
 
   // ───────────────────────────────────────────────────────────────────────
@@ -199,8 +197,7 @@ step {
   // ───────────────────────────────────────────────────────────────────────
 
   {
-    const tempMech = '/tmp/_test_unknown_atom.mech';
-    writeFileSync(tempMech, `
+    withCliFixture(`
 step {
   species:
     nuc = CN-
@@ -211,21 +208,12 @@ step {
     to   = sub.C
   )
 }
-    `);
+    `, (output) => {
 
-    try {
-      execSync(`node src/cli.js ${tempMech}`, {
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'pipe']
-      });
-
-      const svg = readFileSync('out/_test_unknown_atom.svg', 'utf8');
+      const svg = readFileSync(output, 'utf8');
       assert.ok(svg.includes('<svg'), 'Should produce valid SVG despite unknown atom');
       assert.ok(svg.includes('marker-end'), 'Arrow should still render using fallback atom');
-    } finally {
-      unlinkSync(tempMech);
-      try { unlinkSync('out/_test_unknown_atom.svg'); } catch {}
-    }
+    });
   }
 
   // ═══════════════════════════════════════════════════════════════════════
