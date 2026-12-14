@@ -10,7 +10,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [0.19.0] — Rendering Integrity (release candidate)
+## [0.19.0] — Rendering Integrity
 
 ### Added
 
