@@ -1,0 +1,47 @@
+{
+  "RI-01": [
+    "H transform_test 1.2 sub.C-Br>sub.Br",
+    "V transform_test 1.2 sub.C-Br>sub.Br"
+  ],
+  "RI-02": [
+    "H acid_base 1.1 acid.H",
+    "H acid_base 1.2 leaving.Br",
+    "H sn1_steps 1.1 leaving.Br",
+    "H sn1_steps 2.1 carbocation.C",
+    "H sn2 1.2 leaving.Br",
+    "H sn2_alt 1.2 leaving.Cl",
+    "V acid_base 1.1 acid.H",
+    "V acid_base 1.2 leaving.Br",
+    "V sn1_steps 1.1 leaving.Br",
+    "V sn1_steps 2.1 carbocation.C",
+    "V sn2 1.2 leaving.Br",
+    "V sn2_alt 1.2 leaving.Cl"
+  ],
+  "RI-03": [
+    "V acid_base 1.2 acid.Br",
+    "V persistence_test 1.1 sub.C",
+    "V sn1_steps 1.1 substrate.Br",
+    "V sn2 1.1 substrate.C",
+    "V sn2 1.2 substrate.Br",
+    "V sn2_alt 1.1 substrate.C",
+    "V sn2_alt 1.2 substrate.Cl",
+    "V sn2_steps 1.1 electrophile.C",
+    "V transform_test 1.1 sub.C"
+  ],
+  "RI-04": [
+    "H acid_base 1.1 base.O",
+    "H persistence_test 1.1 nuc.C",
+    "H sn1_steps 2.1 nucleophile.O",
+    "H sn2 1.1 nucleophile.O",
+    "H sn2_alt 1.1 nucleophile.C",
+    "H sn2_steps 1.1 nucleophile.C",
+    "H transform_test 1.1 nuc.C",
+    "V acid_base 1.1 base.O",
+    "V persistence_test 1.1 nuc.C",
+    "V sn1_steps 2.1 nucleophile.O",
+    "V sn2 1.1 nucleophile.O",
+    "V sn2_alt 1.1 nucleophile.C",
+    "V sn2_steps 1.1 nucleophile.C",
+    "V transform_test 1.1 nuc.C"
+  ]
+}

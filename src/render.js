@@ -1,13 +1,6 @@
 import { moleculeRegistry } from './molecules.js';
-
-const STEP_Y_GAP = 240;
-const STEP_X_GAP = 260;
-const MOLECULE_X_GAP = 180;
-const MOLECULE_Y_GAP = 100;
-const STEP_Y_ORIGIN = 140;
-const STEP_X_ORIGIN = 120;
-const PADDING = 80;
-
+import * as geometry from './render-geometry.js';
+import { routeStep } from './render-routing.js';
 
 function resolveMol(alias, step) {
   if (!Object.hasOwn(step.species, alias)) return null;
@@ -49,88 +42,6 @@ function parseArrowRef(ref) {
   };
 }
 
-function getAtomPos(
-  mol,
-  ref,
-  role='to'
-){
-
-  if(!mol){
-
-    return{
-      x:0,
-      y:0
-    };
-  }
-
-  // Bond reference
-
-  if(
-
-    ref.atomB &&
-    Object.hasOwn(mol.atoms, ref.atomLabel) &&
-    Object.hasOwn(mol.atoms, ref.atomB)
-
-  ){
-
-    const a=
-      mol.atoms[
-        ref.atomLabel
-      ];
-
-    const b=
-      mol.atoms[
-        ref.atomB
-      ];
-
-    const midpoint={
-
-      x:
-        (a.x+b.x)/2,
-
-      y:
-        (a.y+b.y)/2
-    };
-
-    // leaving-group arrow originates
-    // from bond midpoint
-
-    if(
-      role==='from'
-    ){
-      return midpoint;
-    }
-
-    // attack arrow also targets
-    // bond midpoint
-
-    return midpoint;
-  }
-
-  if(
-
-    ref.atomLabel &&
-    Object.hasOwn(mol.atoms, ref.atomLabel)
-
-  ){
-
-    return mol.atoms[
-      ref.atomLabel
-    ];
-  }
-
-  return(
-    Object.values(
-      mol.atoms
-    )[0]
-    ??
-    {
-      x:0,
-      y:0
-    }
-  );
-}
-
 function buildLaneMap(ast) {
   const map = new Map();
   let i = 0;
@@ -146,797 +57,770 @@ function buildLaneMap(ast) {
   return map;
 }
 
-function getOrderedAliases(
-  entities,
-  laneMap
-) {
-
-  return entities
-    .slice()
-    .sort((a, b) => {
-
-      const laneA =
-        laneMap.get(a.molecule) ?? 0;
-
-      const laneB =
-        laneMap.get(b.molecule) ?? 0;
-
-      return laneA - laneB;
-    })
-    .map(entity => entity.alias);
-}
-
-
 function buildRenderEntities(step) {
-
   const entities = [];
 
-  for (
-    const [alias, molecule]
-    of Object.entries(step.species)
-  ) {
-
-    const inferred = step.originalSpecies == null
-      ? alias.startsWith('inferred_')
-      : !Object.hasOwn(step.originalSpecies, alias);
+  for (const [alias, molecule] of Object.entries(step.species)) {
+    const inferred =
+      step.originalSpecies == null
+        ? alias.startsWith('inferred_')
+        : !Object.hasOwn(step.originalSpecies, alias);
 
     entities.push({
       alias,
       molecule,
 
-      role:
-        inferred
-          ? 'product'
-          : 'reactant'
+      role: inferred ? 'product' : 'reactant'
     });
   }
 
   return entities;
 }
 
-function computePositions(
-  steps,
-  horizontal,
-  laneMap
-) {
-
-  return steps.map((step, si) => {
-
-    const entities =
-      buildRenderEntities(step);
-
-    const reactants =
-      entities.filter(
-        e => e.role === 'reactant'
-      );
-
-    const products =
-      entities.filter(
-        e => e.role === 'product'
-      );
-
-    const orderedReactants =
-      getOrderedAliases(
-        reactants,
-        laneMap
-      );
-
-    const orderedProducts =
-      getOrderedAliases(
-        products,
-        laneMap
-      );
-
-    const stepPos = Object.create(null);
-
-    const reactionCenterX =
-      STEP_X_ORIGIN +
-      si * STEP_X_GAP;
-
-    const reactionCenterY =
-      STEP_Y_ORIGIN +
-      si * STEP_Y_GAP;
-
-    // ─────────────────────────────────────
-    // Reactants
-    // ─────────────────────────────────────
-
-    orderedReactants.forEach(
-      (alias, i) => {
-
-        if (horizontal) {
-
-          stepPos[alias] = {
-
-            x:
-              reactionCenterX,
-
-            y:
-              STEP_Y_ORIGIN +
-              i * MOLECULE_Y_GAP
-          };
-
-        } else {
-
-          stepPos[alias] = {
-
-            x:
-              reactionCenterX +
-              i * MOLECULE_X_GAP,
-
-            y:
-              reactionCenterY
-          };
-        }
-      }
-    );
-
-    // ─────────────────────────────────────
-    // Products
-    // ─────────────────────────────────────
-
-    orderedProducts.forEach(
-      (alias, i) => {
-
-        if (horizontal) {
-
-          stepPos[alias] = {
-
-            x:
-              reactionCenterX,
-
-            y:
-              STEP_Y_ORIGIN +
-              (reactants.length + 3 + i)
-              * MOLECULE_Y_GAP
-          };
-
-        } else {
-
-          stepPos[alias] = {
-
-            // Keep products clearly separated
-            // from reaction center
-
-            x:
-              reactionCenterX +
-              450,
-
-            // Stack vertically
-
-            y:
-              reactionCenterY +
-              120 +
-              i * MOLECULE_Y_GAP
-          };
-        }
-      }
-    );
-
-    return stepPos;
-
-  });
+// Rotate coordinates only. Reconstruct masks and strokes from upright labels
+// and the original ordered bond endpoints in the new local frame.
+function orient(template, frame) {
+  const atoms = Object.entries(template.atoms).map(([key, { x, y }]) => [
+    key,
+    frame === 'up' ? { x: y, y: -x } : { x: -x, y: -y }
+  ]);
+  return { ...template, atoms: Object.fromEntries(atoms) };
 }
-    
-function computeCanvas(positions) {
 
-  let maxX = 0;
-  let maxY = 0;
-
-  for (const stepPos of positions) {
-
-    for (const { x, y } of Object.values(stepPos)) {
-
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    }
-  }
-
-  return {
-    width: maxX + PADDING * 2,
-    height: maxY + PADDING * 2
+function occurrenceFor(step, id, sourceOrdinal, laneRank, role, frame) {
+  const alias = id[1],
+    key = step.species[alias];
+  const occurrence = {
+    id,
+    alias,
+    key,
+    role,
+    sourceOrdinal,
+    laneRank,
+    local: null,
+    positioned: null,
+    issues: []
   };
+  if (typeof key !== 'string') {
+    occurrence.issues.push({ code: 'INVALID_KEY' });
+    return occurrence;
+  }
+  try {
+    const template = resolveMol(alias, step);
+    const local = geometry.localGeometry(id, frame ? orient(template, frame) : template);
+    occurrence.local = local;
+    occurrence.issues.push(...geometry.intrinsicIssues(local));
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    occurrence.issues.push({ code: error.message });
+  }
+  return occurrence;
 }
 
-function renderMolecule(alias, step, ox, oy, labelBoxes) {
-
-  const mol = resolveMol(alias, step);
-
-  if (!mol) {
-
-    return `
-      <text
-        x="${ox}"
-        y="${oy}"
-        font-family="sans-serif"
-        font-size="13"
-        fill="red"
-      >
-        [${escapeText(alias)}?]
-      </text>
-    `;
-  }
-
-  let svg = '';
-
-  for (const bond of (mol.bonds || [])) {
-
-    const [aKey, bKey, order = 1] = bond;
-
-    if (!Object.hasOwn(mol.atoms, aKey) || !Object.hasOwn(mol.atoms, bKey)) continue;
-    const a1 = mol.atoms[aKey];
-    const a2 = mol.atoms[bKey];
-
-    const x1 = ox + a1.x;
-    const y1 = oy + a1.y;
-    const x2 = ox + a2.x;
-    const y2 = oy + a2.y;
-
-    if (order === 2) {
-
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-
-      const len =
-        Math.sqrt(dx * dx + dy * dy) || 1;
-
-      const nx = (-dy / len) * 3;
-      const ny = (dx / len) * 3;
-
-      svg += `
-        <line
-          x1="${x1 + nx}"
-          y1="${y1 + ny}"
-          x2="${x2 + nx}"
-          y2="${y2 + ny}"
-          stroke="black"
-          stroke-width="1.5"
-        />
-      `;
-
-      svg += `
-        <line
-          x1="${x1 - nx}"
-          y1="${y1 - ny}"
-          x2="${x2 - nx}"
-          y2="${y2 - ny}"
-          stroke="black"
-          stroke-width="1.5"
-        />
-      `;
-
-    } else {
-
-      svg += `
-        <line
-          x1="${x1}"
-          y1="${y1}"
-          x2="${x2}"
-          y2="${y2}"
-          stroke="black"
-          stroke-width="1.5"
-        />
-      `;
+function positionOccurrence(original, positions) {
+  const occurrence = { ...original, issues: [...original.issues] };
+  const { alias, local } = occurrence;
+  if (!local) return occurrence;
+  try {
+    if (!Object.hasOwn(positions, alias) || positions[alias] == null) {
+      occurrence.issues.push({ code: 'MISSING_POSITION' });
+      return occurrence;
     }
-  }
-
-  for (const [key, pos] of Object.entries(mol.atoms)) {
-
-    const label =
-      mol.labels && Object.hasOwn(mol.labels, key) ? mol.labels[key] : key;
-
-    const lx = ox + pos.x;
-    const ly = oy + pos.y;
-
-    const w =
-      label.length > 1
-        ? label.length * 9
-        : 14;
-
-    const box = {
-      x: lx - w / 2,
-      y: ly - 9,
-      width: w,
-      height: 18
-    };
-
-    labelBoxes.push(box);
-
-    svg += `
-      <rect
-        x="${box.x}"
-        y="${box.y}"
-        width="${box.width}"
-        height="${box.height}"
-        fill="white"
-      />
-    `;
-
-    svg += `
-      <text
-        x="${lx}"
-        y="${ly}"
-        font-family="sans-serif"
-        font-size="14"
-        text-anchor="middle"
-        dominant-baseline="middle"
-      >
-        ${escapeText(label)}
-      </text>
-    `;
-  }
-
-  if (mol.charge && mol.charge !== 0) {
-
-    const firstPos =
-      Object.values(mol.atoms)[0];
-
-    const chargeLabel =
-      mol.charge === 1
-        ? '+'
-        : mol.charge === -1
-          ? '−'
-          : mol.charge > 0
-            ? `${mol.charge}+`
-            : `${Math.abs(mol.charge)}−`;
-
-    svg += `
-      <text
-        x="${ox + firstPos.x + 10}"
-        y="${oy + firstPos.y - 12}"
-        font-family="sans-serif"
-        font-size="11"
-      >
-        ${chargeLabel}
-      </text>
-    `;
-  }
-
-  return svg;
-}
-
-function sampleQuadratic(
-  x1,
-  y1,
-  cx,
-  cy,
-  x2,
-  y2,
-  t
-) {
-
-  return {
-
-    x:
-      (1 - t) ** 2 * x1 +
-      2 * (1 - t) * t * cx +
-      t ** 2 * x2,
-
-    y:
-      (1 - t) ** 2 * y1 +
-      2 * (1 - t) * t * cy +
-      t ** 2 * y2
-  };
-}
-
-function collides(
-  x1,
-  y1,
-  cx,
-  cy,
-  x2,
-  y2,
-  labelBoxes
-) {
-
-  for (
-    let t = 0.08;
-    t <= 0.92;
-    t += 0.05
-  ) {
-
-    const p = sampleQuadratic(
-      x1,
-      y1,
-      cx,
-      cy,
-      x2,
-      y2,
-      t
+    const { x, y } = positions[alias];
+    const placed = geometry.positionGeometry(
+      local,
+      geometry.point(geometry.grid(x), geometry.grid(y))
     );
-
-    for (const b of labelBoxes) {
-
-      if (
-        p.x >= b.x &&
-        p.x <= b.x + b.width &&
-        p.y >= b.y &&
-        p.y <= b.y + b.height
-      ) {
-        return true;
-      }
+    occurrence.positioned = placed;
+    occurrence.byAtom = new Map(placed.atoms.map((a) => [a.id[1], a]));
+    occurrence.edges = new Map(placed.atoms.map((a) => [a.id, new Map()]));
+    for (const bond of placed.bonds) {
+      occurrence.edges.get(bond.a).set(bond.b, bond);
+      occurrence.edges.get(bond.b).set(bond.a, bond);
     }
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    occurrence.issues.push({ code: error.message });
   }
-
-  return false;
+  return occurrence;
 }
 
-function offsetEndpoint(
-  x1,
-  y1,
-  x2,
-  y2,
-  distance = 12
-) {
-
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-
-  const len =
-    Math.sqrt(
-      dx * dx +
-      dy * dy
-    ) || 1;
-
-  // Don't shorten tiny arrows
-
-  if (
-    len < distance * 2
-  ) {
-
+function locate(raw, arrowId, end, eligible, byAlias) {
+  if (typeof raw !== 'string') return { code: 'INVALID_REFERENCE' };
+  const { alias, atomLabel: first, atomB: second } = parseArrowRef(raw);
+  const selector = { arrowId, end, raw, alias, first, second };
+  if (!Object.hasOwn(eligible, alias)) return { selector, code: 'MISSING_ALIAS' };
+  const occurrence = byAlias.get(alias);
+  if (!occurrence) return { selector, code: 'MISSING_POSITION' };
+  if (occurrence.key !== eligible[alias]) return { selector, code: 'INCONSISTENT_KEY' };
+  if (occurrence.issues.some((issue) => issue.code === 'MISSING_POSITION')) {
+    return { selector, code: 'MISSING_POSITION' };
+  }
+  if (occurrence.issues.length) return { selector, code: 'INVALID_OCCURRENCE' };
+  const { id: occurrenceId, positioned, byAtom, edges } = occurrence;
+  const site = { selector, occurrenceId, legacyReason: null };
+  const { fallback, atoms, origin } = positioned;
+  if (fallback)
     return {
-      x: x2,
-      y: y2
+      ...site,
+      kind: 'fallback',
+      effectiveId: fallback.owner,
+      nominal: origin,
+      faceBox: fallback.reservation,
+      legacyReason: 'LEGACY_TEXT'
     };
+  const a = byAtom.get(first),
+    b = byAtom.get(second);
+  if (a && b) {
+    const edge = edges.get(a.id).get(b.id);
+    if (edge) return { ...site, kind: 'bond', effectiveId: edge.id, nominal: edge.midpoint, edge };
+    // Keep the ordered pair even where its midpoint coincides with an atom.
+    try {
+      return {
+        ...site,
+        kind: 'legacyPoint',
+        effectiveId: [a.id, b.id],
+        nominal: geometry.midpoint(a.center, b.center),
+        legacyReason: 'LEGACY_PAIR'
+      };
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      return { selector, code: error.message };
+    }
   }
-
+  const atom = a ?? atoms[0];
+  const legacyReason =
+    first !== null && !a ? 'LEGACY_FIRST' : second !== null ? 'LEGACY_SINGLE' : null;
   return {
-
-    x:
-      x2 -
-      (dx / len) * distance,
-
-    y:
-      y2 -
-      (dy / len) * distance
+    ...site,
+    kind: 'atom',
+    effectiveId: atom.id,
+    nominal: atom.center,
+    faceBox: atom.label.reservation,
+    legacyReason
   };
 }
 
-function arrowPath(
-  x1,
-  y1,
-  x2,
-  y2,
-  arrowIndex = 0
-) {
-
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-
-  const distance =
-    Math.sqrt(
-      dx * dx +
-      dy * dy
-    );
-
-  // Tiny arrows:
-  // avoid artificial loops
-
-  if (
-    distance < 50
-  ) {
-
-    return `
-      M ${x1} ${y1}
-      L ${x2} ${y2}
-    `;
+function bindArrows(step, stepIndex, byAlias) {
+  const eligible = step.originalSpecies ?? step.species;
+  const intents = [],
+    skips = [],
+    issues = [],
+    incidence = new Map();
+  function register(site) {
+    // Legacy points carry no physical contact identity or stroke privileges.
+    if (site.kind === 'legacyPoint') return;
+    if (!incidence.has(site.effectiveId)) incidence.set(site.effectiveId, []);
+    incidence.get(site.effectiveId).push(site.selector);
   }
-
-  const mostlyVertical =
-    Math.abs(dy) >
-    Math.abs(dx);
-
-  const base =
-    24 + arrowIndex * 6;
-
-  let cx;
-  let cy;
-
-  if (mostlyVertical) {
-
-    cx =
-      x1 +
-      dx * 0.35;
-
-    cy =
-      y1 +
-      dy * 0.5;
-
-    const side =
-      dx >= 0
-        ? 1
-        : -1;
-
-    cx +=
-      side * base;
-
-  } else {
-
-    cx =
-      x1 +
-      dx * 0.5;
-
-    cy =
-      y1 +
-      dy * 0.35;
-
-    const side =
-      dy >= 0
-        ? 1
-        : -1;
-
-    cy +=
-      side * base;
+  for (const [index, arrow] of step.arrows.entries()) {
+    const id = [stepIndex, index];
+    const rawFrom = arrow?.from,
+      rawTo = arrow?.to;
+    const context = { id, rawFrom, rawTo };
+    if (!isRecord(arrow)) {
+      issues.push({ ...context, code: 'INVALID_ARROW', severity: 'error' });
+      continue;
+    }
+    if (!rawFrom || !rawTo) {
+      const skip = { ...context, code: 'MISSING_ENDPOINT', end: rawFrom ? 'to' : 'from' };
+      skips.push(skip);
+      issues.push({ ...skip, severity: 'warning' });
+      continue;
+    }
+    const source = locate(rawFrom, id, 'from', eligible, byAlias);
+    const target = locate(rawTo, id, 'to', eligible, byAlias);
+    let blocked = false;
+    for (const [end, site] of [
+      ['from', source],
+      ['to', target]
+    ]) {
+      const code = site.code ?? site.legacyReason;
+      if (!code) continue;
+      const omission = code === 'MISSING_ALIAS' || code === 'MISSING_POSITION';
+      const issue = {
+        ...context,
+        end,
+        code,
+        selector: site.selector,
+        effectiveId: site.effectiveId,
+        severity: omission || site.legacyReason ? 'warning' : 'error'
+      };
+      issues.push(issue);
+      if (omission && !blocked) skips.push(issue);
+      if (site.code) blocked = true;
+    }
+    if (blocked) continue;
+    const { from, to, ...inputFlags } = arrow;
+    intents.push({ id, source, target, inputFlags });
+    register(source);
+    register(target);
   }
-
-  return `
-    M ${x1} ${y1}
-    Q ${cx} ${cy}
-    ${x2} ${y2}
-  `;
+  return { intents, skips, issues, incidence };
 }
 
-function resolveAnchor(
-  refString,
-  stepPos,
+// Origins, pitches and reservation limits use integer thousandths.
+function preferred(i, horizontal) {
+  return geometry.point(120000 + 260000 * i, 140000 + (horizontal ? 0 : 240000 * i));
+}
+
+function localStep(step, index, lanes, frame) {
+  return buildRenderEntities(step)
+    .map(({ alias, molecule, role }, i) =>
+      occurrenceFor(step, [index, alias], i, lanes.get(molecule), role, frame)
+    )
+    .sort((a, b) => a.laneRank - b.laneRank || a.sourceOrdinal - b.sourceOrdinal);
+}
+
+function place(local, horizontal, trial, origin, oriented = false) {
+  const pad = trial * 24000,
+    gap = 18000 + pad;
+  const positions = Object.create(null);
+  let prior = null,
+    high = null,
+    bottom = null;
+  for (const role of ['reactant', 'product']) {
+    const product = role === 'product',
+      vertical = product || horizontal;
+    if (!horizontal && product) {
+      prior = null;
+      high = null;
+    }
+    let first = true;
+    for (const o of local) {
+      if (o.role !== role || !o.local) continue;
+      const b = o.local.envelope;
+      const low = vertical ? b.top : b.left;
+      let offset = 0;
+      if (prior !== null) {
+        const pitch = product && first ? 400000 : vertical && !oriented ? 100000 : 180000;
+        offset = Math.max(prior + pitch + pad, high + gap - low);
+      } else if (product) {
+        offset = (horizontal ? 300000 : 120000) + pad;
+        if (bottom !== null) offset = Math.max(offset, bottom + gap - low);
+      }
+      const x = horizontal ? 0 : product ? 450000 : offset,
+        y = vertical ? offset : 0;
+      positions[o.alias] = { x: (origin.x + x) / 1000, y: (origin.y + y) / 1000 };
+      const end = offset + (vertical ? b.bottom : b.right);
+      high = high === null ? end : Math.max(high, end);
+      if (!product) bottom = bottom === null ? y + b.bottom : Math.max(bottom, y + b.bottom);
+      prior = offset;
+      first = false;
+    }
+  }
+  return positions;
+}
+
+function inventoryStep(
   step,
-  role = 'to'
+  stepIndex,
+  laneMap,
+  positions,
+  local = localStep(step, stepIndex, laneMap)
 ) {
-
-  const ref =
-    parseArrowRef(refString);
-
-  if (!Object.hasOwn(step.species, ref.alias)) return null;
-
-  const mol =
-    resolveMol(
-      ref.alias,
-      step
-    );
-
-  const atom =
-    getAtomPos(
-      mol,
-      ref,
-      role
-    );
-
-  const origin =
-    stepPos[
-      ref.alias
-    ];
-
-  if (
-    !origin
-  ) {
-    return null;
+  const byAlias = new Map(),
+    issues = [];
+  for (const original of local) {
+    const occurrence = positionOccurrence(original, positions);
+    const { alias } = occurrence;
+    byAlias.set(alias, occurrence);
+    for (const issue of occurrence.issues)
+      issues.push({ ...issue, occurrenceId: occurrence.id, severity: 'error' });
   }
-
+  // A conflicting display key is invalid even if no arrow names it.
+  for (const [alias, occurrence] of byAlias) {
+    if (
+      step.originalSpecies != null &&
+      Object.hasOwn(step.originalSpecies, alias) &&
+      step.originalSpecies[alias] !== occurrence.key
+    ) {
+      issues.push({ code: 'INCONSISTENT_KEY', occurrenceId: occurrence.id, severity: 'error' });
+    }
+  }
+  const occurrences = [...byAlias.values()];
+  const occupied = occurrences.flatMap((o) => o.positioned?.occupied ?? []);
+  const binding = bindArrows(step, stepIndex, byAlias);
+  issues.push(...binding.issues);
   return {
-
-    x:
-      origin.x +
-      atom.x,
-
-    y:
-      origin.y +
-      atom.y
+    stepIndex,
+    byAlias,
+    occurrences,
+    occupied,
+    envelope: geometry.union(occupied.map((o) => o.bounds)),
+    binding,
+    issues
   };
 }
 
-function renderArrow(
-  x1,
-  y1,
-  x2,
-  y2,
-  arrowIndex = 0
-) {
-
-  const adjusted =
-    offsetEndpoint(
-      x1,
-      y1,
-      x2,
-      y2
-    );
-
-  const path =
-    arrowPath(
-      x1,
-      y1,
-      adjusted.x,
-      adjusted.y,
-      arrowIndex
-    );
-
-  return `
-    <path
-      d="${path}"
-      fill="none"
-      stroke="black"
-      stroke-width="1.6"
-      marker-end="url(#arrowhead)"
-    />
-  `;
+function isRecord(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-export function render(mechanism, horizontal) {
-  const labelBoxes = [];
-  const steps = mechanism.steps;
-  const laneMap =
-    buildLaneMap({ steps });
-  const positions =
-    computePositions(
-      steps,
-      horizontal,
-      laneMap
+// Build the first placement once. Private inspection uses the preferred
+// scene origins. Production routes in step space before packing.
+function buildInventory(mechanism, horizontal = false, relative = false) {
+  const input = mechanism?.steps;
+  if (
+    !Array.isArray(input) ||
+    Array.from(input).some(
+      (step) =>
+        !isRecord(step?.species) ||
+        !Array.isArray(step.arrows) ||
+        (step.originalSpecies != null && !isRecord(step.originalSpecies))
+    )
+  ) {
+    return { ok: false, steps: [], issues: [{ code: 'INVALID_INPUT', severity: 'error' }] };
+  }
+  const lanes = buildLaneMap(mechanism);
+
+  const steps = input.map((step, i) => {
+    const local = localStep(step, i, lanes);
+    const origin = relative ? geometry.point(0, 0) : preferred(i, horizontal);
+    return inventoryStep(step, i, lanes, place(local, horizontal, 0, origin), local);
+  });
+  const issues = steps.flatMap((s) =>
+    s.issues.map((issue) => ({ ...issue, stepIndex: s.stepIndex }))
+  );
+  return { ok: !issues.some((i) => i.severity === 'error'), steps, issues, lanes };
+}
+
+// Depth-three dyadic hulls are exact in binary at the grid ceiling.
+// Round their extrema outward before selecting the next grid origin.
+function paintBounds(step, routes) {
+  const boxes = [step.envelope];
+  for (const { shaft, head } of routes) {
+    for (const piece of shaft) {
+      let cells = [piece];
+      if (piece.kind === 'cubic')
+        for (let d = 0; d < 3; d++) cells = cells.flatMap((c) => geometry.subdivide(c));
+      for (const cell of cells)
+        for (const p of cell.points) {
+          const x = Number(p.x) / Number(cell.den),
+            y = Number(p.y) / Number(cell.den);
+          boxes.push(
+            geometry.box(
+              Math.floor(x) - 800,
+              Math.floor(y) - 800,
+              Math.ceil(x) + 800,
+              Math.ceil(y) + 800
+            )
+          );
+        }
+    }
+    for (const { x, y } of head.vertices) boxes.push(geometry.box(x, y, x, y));
+  }
+  return geometry.union(boxes);
+}
+
+// Complete the same diagnostic shape for scene errors, skips and router failures.
+function diagnostic(issue) {
+  return {
+    stepIndex: null,
+    arrowIndex: null,
+    endpoint: null,
+    effectiveSites: null,
+    obstacleOwner: null,
+    placement: null,
+    attempts: 0,
+    countsByReason: {},
+    firstBlockers: {},
+    ...issue,
+    rawFrom: issue.rawFrom ?? null,
+    rawTo: issue.rawTo ?? null
+  };
+}
+
+function message(issue) {
+  const where = issue.stepIndex == null ? '' : ' step ' + (issue.stepIndex + 1);
+  const arrow = issue.arrowIndex == null ? '' : ' arrow ' + (issue.arrowIndex + 1);
+  return '[mechlang] ' + issue.code + where + arrow + ' — ' + issue.reason;
+}
+export class RenderGeometryError extends Error {
+  constructor(issue, issues, attempts = []) {
+    super(message(issue));
+    this.name = 'RenderGeometryError';
+    this.code = issue.code;
+    this.issue = diagnostic(issue);
+    this.issues = [...issues, this.issue];
+    this.attempts = attempts;
+  }
+}
+
+function warningsFor(step) {
+  const warnings = [];
+  const sites = new Map(
+    step.binding.intents.map((i) => [i.id, [i.source.effectiveId, i.target.effectiveId]])
+  );
+  for (const issue of step.binding.issues) {
+    if (issue.severity !== 'warning') continue;
+    const missing = ['MISSING_POSITION', 'MISSING_ALIAS'].includes(issue.code);
+    const code = missing ? 'UNRESOLVED_ALIAS' : issue.code;
+    const raw = issue.end === 'from' ? issue.rawFrom : issue.rawTo;
+    const reason =
+      code === 'MISSING_ENDPOINT'
+        ? 'skipping malformed arrow with missing endpoint'
+        : issue.end +
+          ' ' +
+          JSON.stringify(raw) +
+          (missing ? ' omitted' : ' resolves to ' + JSON.stringify(issue.effectiveId));
+    warnings.push(
+      diagnostic({
+        effectiveSites: sites.get(issue.id) ?? null,
+        ...issue,
+        code,
+        stepIndex: step.stepIndex,
+        arrowIndex: issue.id[1],
+        endpoint: issue.end,
+        reason
+      })
     );
-  const { width, height } =
-    computeCanvas(positions);
-  let body = `
-    <defs>
-      <marker
-        id="arrowhead"
-        markerWidth="7"
-        markerHeight="5"
-        refX="6"
-        refY="2.5"
-        orient="auto"
-        markerUnits="strokeWidth"
-      >
-        <polygon
-          points="0 0, 7 2.5, 0 5"
-          fill="black"
-        />
-      </marker>
-    </defs>
-  `;
-  steps.forEach((step, si) => {
-    const entities =
-      buildRenderEntities(step);
-    const aliases =
-      getOrderedAliases(
-        entities,
-        laneMap
+  }
+  return warnings;
+}
+
+function retryable(step, issue) {
+  if (['INVALID_GEOMETRY', 'BOUNDS', 'PORT_CAPACITY'].includes(issue.code)) return false;
+  const intent = step.binding.intents.find((i) => i.id[1] === issue.arrowIndex);
+  if (issue.code === 'COINCIDENT') return intent.source.occurrenceId !== intent.target.occurrenceId;
+  if (issue.code === 'LEGACY_UNDRAWABLE') {
+    const site = issue.endpoint === 'from' ? intent.source : intent.target;
+    const owner = step.byAlias.get(site.occurrenceId[1]);
+    const { x, y } = site.nominal;
+    if (
+      owner.positioned.occupied.some(
+        ({ kind, bounds: b }) =>
+          kind !== 'stroke' && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom
+      )
+    )
+      return false;
+  }
+  return step.occurrences.length > 1;
+}
+
+// Check the positioned envelopes, including the row-to-product boundary.
+// A running high edge for each role suffices even for overhanging labels.
+function overlap(step, horizontal, gap) {
+  let right = -Infinity,
+    bottom = -Infinity;
+  for (const role of ['reactant', 'product']) {
+    for (const o of step.occurrences) {
+      if (o.role !== role || !o.positioned) continue;
+      const b = o.positioned.envelope;
+      if (horizontal || role === 'product') {
+        if (b.top < bottom + gap) return o.id;
+      } else if (b.left < right + gap) return o.id;
+      right = Math.max(right, b.right);
+      bottom = Math.max(bottom, b.bottom);
+    }
+  }
+  return null;
+}
+
+// Match the four transfers by bound identities, independent of arrow order,
+// spelling of either bond, aliases and provenance. Only the final trial
+// may change, after two failures during joint assignment.
+function canOrient(step, attempts) {
+  const { occurrences, binding } = step;
+  const [first, second] = occurrences;
+  if (
+    attempts.length !== 2 ||
+    !attempts.every(
+      (a) =>
+        a.code === 'ARROW_CONFLICT' ||
+        (a.code === 'SEARCH_LIMIT' && a.reason === 'EXTENSION_LIMIT')
+    ) ||
+    occurrences.length !== 2 ||
+    first.key !== second.key ||
+    occurrences.some((o) => o.role !== 'reactant') ||
+    binding.skips.length ||
+    binding.intents.length !== 4
+  )
+    return false;
+
+  const { atoms, bonds, charge } = first.local;
+  if (
+    charge ||
+    atoms.length !== 3 ||
+    bonds.length !== 2 ||
+    atoms[0].center.x !== 0 ||
+    atoms.some((a, i) => a.center.y !== 0 || (i && a.center.x <= atoms[i - 1].center.x))
+  )
+    return false;
+
+  const [a, b, c] = first.positioned.atoms;
+  const [d, e, f] = second.positioned.atoms;
+  const single = first.edges.get(a.id).get(b.id);
+  const source = first.edges.get(b.id).get(c.id);
+  const target = second.edges.get(e.id).get(f.id);
+  if (single?.order !== 1 || source?.order !== 2 || target?.order !== 2) return false;
+
+  return [
+    [a.id, e.id],
+    [b.id, target.id],
+    [source.id, d.id],
+    [source.id, target.id]
+  ].every(([from, to]) =>
+    binding.intents.some(
+      (i) =>
+        !i.source.legacyReason &&
+        !i.target.legacyReason &&
+        i.source.effectiveId === from &&
+        i.target.effectiveId === to
+    )
+  );
+}
+
+function routePlacement(input, initial, lanes, horizontal, warnings) {
+  const local = initial.occurrences;
+  const attempts = [];
+  let step = initial;
+  for (let trial = 0; trial <= 2; trial++) {
+    if (trial) {
+      const oriented = trial === 2 && canOrient(initial, attempts);
+      const current = oriented
+        ? localStep(input, initial.stepIndex, lanes, horizontal ? 'up' : 'left')
+        : local;
+      const positions = place(current, horizontal, trial, geometry.point(0, 0), oriented);
+      step = inventoryStep(input, initial.stepIndex, lanes, positions, current);
+    }
+    const collision =
+      !step.issues.some((i) => i.severity === 'error') &&
+      overlap(step, horizontal, 18000 + trial * 24000);
+    if (collision) {
+      attempts.push(
+        diagnostic({
+          code: 'OVERLAP',
+          severity: 'error',
+          stepIndex: step.stepIndex,
+          placement: trial,
+          obstacleOwner: collision,
+          reason: 'Insufficient species separation'
+        })
       );
-    for (const alias of aliases) {
-      const p =
-        positions[si][alias];
-      body += renderMolecule(
-        alias,
+      continue;
+    }
+    const result = routeStep(step);
+    if (result.ok)
+      return {
         step,
-        p.x,
-        p.y,
-        labelBoxes
+        routes: result.routes,
+        trial,
+        attempts,
+        bounds: paintBounds(step, result.routes)
+      };
+    const { arrows, assignment, budget, extensions } = result.stats;
+    const firstBlockers = {};
+    for (const phase of [...arrows, assignment]) {
+      for (const [reason, blocker] of Object.entries(phase.firstBlockers)) {
+        firstBlockers[reason] ??= { id: phase.id, ...blocker };
+      }
+    }
+    const issue = diagnostic({
+      ...result.issue,
+      placement: trial,
+      firstBlockers,
+      extensions,
+      visits: budget.visits
+    });
+    if (issue.reason === 'OFF_GRID_OR_RANGE') issue.code = 'BOUNDS';
+    attempts.push(issue);
+    if (!retryable(step, issue)) break;
+  }
+  const priority = ['SEARCH_LIMIT', 'UNCERTAIN', 'LEGACY_UNDRAWABLE'];
+  const last = attempts.at(-1);
+  const primary =
+    priority.map((code) => attempts.find((a) => a.code === code)).find(Boolean) ?? last;
+  throw new RenderGeometryError({ ...primary, placement: last.placement }, warnings, attempts);
+}
+
+function viewport(bounds) {
+  if (!bounds) return '0 0 160 160';
+  const x = Math.floor(bounds.left / 1000) - 80,
+    y = Math.floor(bounds.top / 1000) - 80;
+  const width = Math.ceil(bounds.right / 1000) + 80 - x,
+    height = Math.ceil(bounds.bottom / 1000) + 80 - y;
+  if (width <= 0 || height <= 0 || [x, y, width, height].some((n) => Math.abs(n) > 1000000))
+    throw new RangeError('VIEWPORT_RANGE');
+  if (
+    x * 1000 > bounds.left - 80000 ||
+    y * 1000 > bounds.top - 80000 ||
+    (x + width) * 1000 < bounds.right + 80000 ||
+    (y + height) * 1000 < bounds.bottom + 80000
+  )
+    throw new RangeError('VIEWPORT_CONTAINMENT');
+  return [x, y, width, height].join(' ');
+}
+
+function layout(mechanism, horizontal, warnings) {
+  const scene = buildInventory(mechanism, horizontal, true);
+  if (!scene.ok && !scene.steps.length)
+    throw new RenderGeometryError(
+      { code: 'INVALID_GEOMETRY', severity: 'error', reason: 'INVALID_INPUT' },
+      warnings
+    );
+  const steps = [];
+  let high = null,
+    previous = null;
+  for (const initial of scene.steps) {
+    const i = initial.stepIndex;
+    warnings.push(...warningsFor(initial));
+    const drawing = routePlacement(mechanism.steps[i], initial, scene.lanes, horizontal, warnings);
+    const { bounds } = drawing;
+    const p = preferred(i, horizontal);
+    let offset = horizontal ? p.x : p.y;
+    if (previous !== null) offset = Math.max(offset, previous + (horizontal ? 260000 : 240000));
+    if (bounds && high !== null)
+      offset = Math.max(offset, high + 18000 - (horizontal ? bounds.left : bounds.top));
+    const shift = geometry.vector(horizontal ? offset : p.x, horizontal ? p.y : offset);
+    const paint = geometry.translateBox(bounds, shift);
+    if (paint) {
+      const end = horizontal ? paint.right : paint.bottom;
+      high = high === null ? end : Math.max(high, end);
+    }
+    previous = offset;
+    steps.push({ ...drawing, shift, paint });
+  }
+  return { steps, viewBox: viewport(geometry.union(steps.map((s) => s.paint))) };
+}
+
+function renderMolecule(positioned, shift) {
+  const body = [];
+  for (const item of positioned.occupied) {
+    const p = item.primitive;
+    if (item.kind === 'stroke') {
+      const a = geometry.add(p.p, shift),
+        b = geometry.add(p.q, shift);
+      body.push(
+        '<line x1="' +
+          a.x / 1000 +
+          '" y1="' +
+          a.y / 1000 +
+          '" x2="' +
+          b.x / 1000 +
+          '" y2="' +
+          b.y / 1000 +
+          '" stroke="black" stroke-width="1.5" stroke-linecap="butt"/>'
+      );
+      continue;
+    }
+    const { x, y } = geometry.add(p.at, shift);
+    if (p.whiteMask) {
+      const b = geometry.translateBox(p.whiteMask, shift);
+      body.push(
+        '<rect x="' +
+          b.left / 1000 +
+          '" y="' +
+          b.top / 1000 +
+          '" width="' +
+          (b.right - b.left) / 1000 +
+          '" height="18" fill="white"/>'
       );
     }
-    const arrowStep = {
-      species: step.originalSpecies ?? step.species
-    };
-    step.arrows.forEach(
-      (arrow, ai) => {
-
-        if (!arrow.from || !arrow.to) {
-         console.warn(
-            '[mechlang] skipping malformed arrow with missing endpoint'
-          );
-          return;
-        }
-
-        const fromRef =
-           resolveAnchor(
-            arrow.from,
-            positions[si],
-            arrowStep,
-            'from'
-          );
-
-        const toRef =
-          resolveAnchor(
-            arrow.to,
-            positions[si],
-            arrowStep,
-            'to'
-          );
-
-        if (!fromRef || !toRef) return;
-
-        let path;
-
-        if (
-          arrow.inferenceType === 'leaving'
-        ) {
-
-          const dx =
-            toRef.x - fromRef.x;
-
-          const dy =
-            toRef.y - fromRef.y;
-
-          const len =
-            Math.sqrt(
-              dx * dx +
-              dy * dy
-            ) || 1;
-
-          const ux =
-            dx / len;
-
-          const uy =
-            dy / len;
-
-          const px =
-            -uy;
-
-          const py =
-            dx / len;
-
-          const endX =
-            toRef.x +
-            ux * 20 +
-            px * 26;
-
-          const endY =
-            toRef.y +
-            uy * 20 +
-            py * 26;
-
-          path =
-            arrowPath(
-              toRef.x +
-              ux * 10 +
-              px * 12,
-
-              toRef.y +
-              uy * 10 +
-              py * 12,
-
-              endX,
-              endY,
-              0
-            );
-
-        } else {
-
-          path =
-            arrowPath(
-              fromRef.x,
-              fromRef.y,
-              toRef.x,
-              toRef.y,
-              ai
-            );
-        }
-
-        body += `
-          <path
-            d="${path}"
-            fill="none"
-            stroke="black"
-            stroke-width="1.6"
-            marker-end="url(#arrowhead)"
-          />
-        `;
-
-  });
-  });
-  return `
-    <svg
-      viewBox="0 0 ${width} ${height}"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      ${body}
-    </svg>
-  `;
+    const style = p.whiteMask
+      ? ' text-anchor="middle" dominant-baseline="middle"'
+      : p.kind === 'fallback'
+      ? ' fill="red"'
+      : '';
+    body.push(
+      '<text x="' +
+        x / 1000 +
+        '" y="' +
+        y / 1000 +
+        '" font-family="sans-serif" font-size="' +
+        p.fontSize +
+        '"' +
+        style +
+        '>' +
+        escapeText(p.literal) +
+        '</text>'
+    );
+  }
+  return body.join('\n');
 }
 
+function renderPath(route, shift) {
+  function coord(p) {
+    const { x, y } = geometry.add(p, shift);
+    return x / 1000 + ' ' + y / 1000;
+  }
+  const { controls, head } = route;
+  const command = controls.length === 2 ? 'L' : 'C';
+  const d = [
+    'M',
+    coord(controls[0]),
+    command,
+    ...controls.slice(1).map(coord),
+    'L',
+    coord(head.end)
+  ].join(' ');
+  return (
+    '<path d="' +
+    d +
+    '" stroke="black" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#' +
+    head.markerId +
+    ')"/>'
+  );
+}
+function marker(h) {
+  return (
+    '<marker id="' +
+    h.markerId +
+    '" markerWidth="' +
+    h.markerWidth +
+    '" markerHeight="' +
+    h.markerHeight +
+    '" refX="' +
+    h.refX +
+    '" refY="' +
+    h.refY +
+    '" orient="auto" markerUnits="strokeWidth">' +
+    '<polygon points="0 0, ' +
+    h.markerWidth +
+    ' ' +
+    h.refY +
+    ', 0 ' +
+    h.markerHeight +
+    '" fill="black"/></marker>'
+  );
+}
+function serialize({ viewBox, steps }) {
+  const heads = new Map(),
+    body = [];
+  for (const { step, shift, routes } of steps) {
+    for (const o of step.occurrences) body.push(renderMolecule(o.positioned, shift));
+    for (const route of routes) {
+      heads.set(route.head.scale, route.head);
+      body.push(renderPath(route, shift));
+    }
+  }
+  const defs = [1, 0.75]
+    .filter((scale) => heads.has(scale))
+    .map((scale) => marker(heads.get(scale)));
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + viewBox + '">',
+    ...(defs.length ? ['<defs>', ...defs, '</defs>'] : []),
+    ...body,
+    '</svg>',
+    ''
+  ].join('\n');
+}
+
+export function render(mechanism, horizontal = false) {
+  const warnings = [];
+  try {
+    return serialize(layout(mechanism, horizontal, warnings));
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    throw new RenderGeometryError(
+      { code: 'BOUNDS', severity: 'error', reason: error.message },
+      warnings
+    );
+  } finally {
+    // The initial binding is visited once in source order, never per trial.
+    for (const issue of warnings)
+      console.warn(
+        issue.code === 'MISSING_ENDPOINT' ? '[mechlang] ' + issue.reason : message(issue)
+      );
+  }
+}

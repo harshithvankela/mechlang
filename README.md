@@ -6,6 +6,19 @@ Instead of manually drawing static mechanism diagrams, mechlang treats reactions
 
 ---
 
+## v0.19.0 — Rendering Integrity (release candidate)
+
+MechLang now checks arrow contacts, shafts and arrowheads against the drawing before writing an SVG. Authored and inferred transfers use the same checks. A bond used once attaches at its midpoint. Two transfers sharing a bond use separate ports on opposite sides. Atom contacts sit outside the label mask.
+
+```bash
+node src/cli.js examples/sn2.mech
+node src/cli.js examples/sn2.mech --layout=horizontal
+```
+
+Open `out/sn2.svg` or `out/sn2.horizontal.svg`. Check the exit status before using an existing file. A geometry failure leaves that file unchanged and exits 1. Library callers can catch `RenderGeometryError`. Missing endpoints or aliases can still produce warnings and omitted arrows.
+
+**Upgrading from v0.18** — SVG bytes, bounds and warnings can change. Some inputs that previously produced files now fail. Routing uses at most three placements and finite search budgets. It can miss a valid route. The checks cover reserved label areas, and small signs may look different across fonts and viewers. See the [renderer contract](docs/renderer-contract.md) for limits, error codes and API usage.
+
 ## What is mechlang?
 
 mechlang is a small domain-specific language (DSL) designed to describe organic chemistry reactions using text.
@@ -41,7 +54,7 @@ The project sits at the intersection of chemistry, programming language design, 
 
 The CLI parses a source file, compiles each step and renders SVG. The compiler constructs a step-local graph map and resolves participants once. Both engines consume that decision. The renderer uses registry coordinates for layout. See [architecture](docs/architecture.md) and [transform resolution](docs/semantic-pipeline.md).
 
-## Semantic resolution (unreleased)
+## Semantic resolution (v0.18)
 
 A unique pair of `form C-OH` or `form C-CN` and a matching break can infer two arrows and two product keys. Supported substrates are CH3-F, CH3-Cl, CH3-Br and CH3-I. The corresponding donor must be OH- or CN-.
 
@@ -184,10 +197,10 @@ Persistent species are resolved during parsing before rendering.
 
 With Node.js 18 or later, run `npm test`. The runner discovers each `tests/*.test.js` suite once. CI uses the same command on Node 18 and 20. There are no runtime dependencies.
 
-Render an example with
+Run the strict live drawing check separately with
 
 ```bash
-node src/cli.js examples/sn2.mech
+node tests/rendering/release-check.js
 ```
 
 ---
