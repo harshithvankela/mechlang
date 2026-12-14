@@ -113,100 +113,84 @@ CompiledStep {
 
 ---
 
-## Renderer Contract (render.js)
+## Renderer contract for v0.19.0 — Rendering Integrity
 
-`render.js` returns SVG and warns when skipping incomplete arrows.
-CLI orchestration (file reading, writing, directory creation) lives in `src/cli.js`.
+### Calling the renderer
 
 ```js
-export function render(mechanism, horizontal): string
+import { render, RenderGeometryError } from './src/render.js';
+
+try {
+  const svg = render(mechanism, false);
+  // Write or display the complete drawing here.
+} catch (error) {
+  if (!(error instanceof RenderGeometryError)) throw error;
+  console.error(error.code, error.issue, error.attempts);
+}
 ```
 
-### Invocation (via CLI)
-```bash
-node src/cli.js <file.mech> [--layout=horizontal]
-```
+The example assumes a compiled mechanism and imports relative to the project root. The renderer returns one SVG string or throws. It performs no file I/O. It may warn and omit a malformed arrow or an unresolved alias as described below. A routing failure never returns a partially assigned drawing.
 
-### Output (managed by cli.js)
-- Writes SVG to `out/<filename>.svg`
-- With `--layout=horizontal`: `out/<filename>.horizontal.svg`
-- Creates `out/` directory if absent
-- Logs `Rendered → out/<filename>.svg` on success
+### Identity and attachment
 
----
+- Compiled arrow order and direction are preserved. The first dot separates a step-local alias from its selector. Bare aliases select the first atom. Use internal IDs such as `Ca` and `Cb` even when both display as C.
+- An atom tail starts 1.6 SVG units outside a face midpoint. The visible target tip stops 1.2 outside the target face. Tangents are normal to the face. Shared text contacts require distinct faces, at most four.
+- `role.A-B` and `role.B-A` identify the same bond. One incidence uses its midpoint. Two use opposite sides and offsets of ±1.6 along the template axis. Both strokes of a double bond must expose the contact. More than two incidences exceed capacity.
+- The same rules apply to inferred departures. An arrow cannot be detached and moved next to a leaving atom. The registry remains schematic. Routing does not establish chemical validity.
 
-### Rendering Guarantees
+### Paint and certification
 
-**Arrow direction:**
-- `from` ref → SVG path origin (`M x1 y1`)
-- `to` ref → SVG path terminus (arrowhead via `marker-end`)
-- Direction is never altered by geometry
+All distances use SVG user units on a 0.001 grid. Atom labels use upright 14px sans-serif text centered on white masks of height 18 and width 14 for one UTF-16 unit or 9 times the string length otherwise. Display overrides take precedence. Nonzero signs use 11px text at (+10, −12) from the first atom. Bond strokes are 1.5 wide with butt caps. A double bond has two strokes offset ±3 along the normal.
 
-**Arrow position resolution:**
-- `from` role on bond ref (`role.A-B`) → bond midpoint between A and B
-- `to` role on bond ref (`role.A-B`) → bond midpoint between A and B
-- The renderer may apply a local routing adjustment for inferred leaving-group arrows to keep the SVG readable, but it must not invert arrow direction
+A round 1.6 shaft follows a line or cubic to base B and a tangent stub to marker reference E. For visible tip T, approach unit vector u and scale s, B = T − 11.2su and E = B + 1.6su. The auto-oriented stroke-width marker is 7s by 5s with reference (s, 2.5s). Its triangle is 11.2s long and 8s wide. The final path coordinate is E. Full scale is preferred. Scale 0.75 is eligible only for nominal spans below 50. Tail-to-base and tail-to-tip distances must each reach 4.8.
 
-**Atom label rendering:**
-- Each known atom label has a white background rectangle. Fallback labels and charge annotations use separate text elements.
-- Label text uses `mol.labels[key]` if present, else `key`
-- Font: `sans-serif`, size `14px`, `text-anchor="middle"`, `dominant-baseline="middle"`
+| Tested geometry | Minimum separation |
+|---|---:|
+| Shaft center to source / other text reservations | 1.6 / 2.4 |
+| Head polygon to target / other text reservations | 1.2 / 1.6 |
+| Shaft center / head to bond axis | 2.35 / 1.55 |
+| Different shaft centers | 2.4 |
+| Shaft center to another head, either direction / head to head | 1.6 / 1.6 |
 
-**Charge rendering:**
-- Offset `+10px` x, `-12px` y from first atom position
-- Font size `11px`
-- Symbols: `+`, `−`, `2+`, `2−`, etc.
+Only the contacted bond has a local exception within ±4.8 axially from its port. A departing main path must advance outward and may use that exception only in its first eighth. A target head must fit the strip. The cubic must clear its own head by 1.6 before its final eighth and advance toward the base in that last interval.
 
-**Bond rendering:**
-- Single bond: one `<line>` from atom A to atom B
-- Double bond: two `<line>` elements offset ±3px perpendicular to bond axis
+Continuous predicates use exact integer and rational comparisons with conservative subdivision. Each primitive pair permits 2,047 visits and depth 16 per curve. Unresolved checks never count as clear. These guarantees concern geometric reservations. Actual glyph ink depends on the viewer, font substitution, baseline support and scale. Minus signs can be faint at half size. Chromium and librsvg showed signs in the reviewed samples. Earlier CairoSVG minus-glyph issues remain open.
 
-**Canvas sizing:**
-- Width and height computed from maximum molecule origin + `PADDING * 2`
-- Dynamic in both layout modes
+### Layout and finite search
 
-### Semantic Boundary
+First appearance of a molecule key determines global lane order, with source order breaking ties. Own `originalSpecies` keys are authored, including `inferred_0`. Legacy inputs lacking that map use the `inferred_` prefix for products. Steps pack along the selected axis with at least 18 separation between painted bounds. The viewBox includes strokes, text reservations, curves and markers, rounded outward with 80 padding. Minima may be negative. Empty output uses `0 0 160 160`.
 
-`render.js` performs no chemistry reasoning.
+At most three placements are tried. Ordinary padding is 0, 24, then 48. A narrowly eligible four-transfer step can use an oriented third placement after two joint conflicts or extension limits. See [architecture](architecture.md). Fixed invalid input and port overflow do not benefit from retries.
 
-The renderer consumes:
-- explicit arrows from the AST
-- inferred arrows generated by `semantic-engine.js`
-- inferred products generated by `product-engine.js`
+At each placement, candidates use forward lines or equal cubic handles from 12, 24, 48 and 84, bounded by max(24, nominal span). Ranking prefers full size and shorter Manhattan control polygons, with deterministic tie breaks. Depth-first assignment follows input order. For A routed intents the caps are 160 candidates per arrow, 640 × max(1, A) attempted extensions and 250,000 + 50,000A primitive visits. The latter two budgets are shared within a placement. Order can affect success. A limit does not prove geometric impossibility.
 
-All transform interpretation, arrow inference, and product synthesis occur before rendering.
+### Diagnostics and compatibility
 
----
+Parser persistence warnings remain upstream. The CLI reports compiler diagnostics before renderer diagnostics. Binding warnings follow source order and are not repeated for retries.
 
-### Lane Map and Position Computation
-
-`buildLaneMap(ast)` assigns each unique molecule key a global lane index
-by order of first appearance across all steps. Used only for ordering.
-
-`computePositions(ast, horizontal, laneMap)` computes per-step positions
-using local re-indexing:
-- An own key of `originalSpecies` is authored, including names beginning with `inferred_`. Legacy objects lacking that map use the prefix fallback.
-- Reactants and products are each ordered by global lane and packed locally in separate regions.
-
----
-
-### Dot Notation Resolution
-
-| Input | `from` role resolves to | `to` role resolves to |
-|---|---|---|
-| `role.A-B` | Bond midpoint between A and B | Bond midpoint between A and B |
-| `role.atomLabel` | Atom at `atomLabel` | Atom at `atomLabel` |
-| `role` (no dot) | First atom in molecule | First atom in molecule |
-
----
-
-### Fallback Behavior
-
-| Condition | Behavior |
+| Input | Renderer behavior |
 |---|---|
-| Unknown molecule key | Red `[role?]` label at molecule position |
-| Unknown atom label | Falls back to first atom in molecule |
-| Missing `from` or `to` | Arrow skipped, `console.warn` emitted |
-| Missing step position | Arrow skipped silently |
-| `persist` alias not in previous step | Skipped, `console.warn` emitted |
-| `persist` alias already in `species` | Skipped, `console.warn` emitted |
+| Missing endpoint | Warn and omit the arrow |
+| Missing own alias | Warn UNRESOLVED_ALIAS and omit |
+| Unknown molecule | Escaped red `[alias?]` text. Transfers use its perimeter and warn LEGACY_TEXT |
+| Unknown first atom | First atom with LEGACY_FIRST |
+| Valid first atom, unknown second | Retain the named first atom with LEGACY_SINGLE |
+| Repeated or nonadjacent pair | Retain the nominal midpoint with LEGACY_PAIR, without bond exceptions |
+
+`RenderGeometryError` exposes `code`, primary `issue`, ordered `issues` and `attempts`. Structured step and arrow indices are zero-based where available. Messages use one-based locations. A placement record can include blockers, counts, visits and extensions. The selected primary reason can come from an earlier trial.
+
+| Code | Meaning |
+|---|---|
+| INVALID_GEOMETRY, BOUNDS, OVERLAP | Invalid inventory, exceeded coordinate or viewport bounds, or inadequate placement separation |
+| PORT_CAPACITY, COINCIDENT | Too many contacts or coincident nominal sites |
+| SHORT_OR_DEGENERATE, NO_CLEAR_ROUTE | No usable local path under the tested constraints |
+| LEGACY_UNDRAWABLE | Retained legacy point cannot be used safely |
+| ARROW_CONFLICT | No compatible assignment among the tested choices |
+| UNCERTAIN | A required proof remained unresolved |
+| SEARCH_LIMIT | Extension or placement visit budget exhausted |
+
+Absolute coordinates and viewport spans are limited to 1,000,000. A missing position in a constructed private inventory can also invalidate the occurrence. Never assume silent fallback.
+
+The CLI writes `out/<name>.svg` or `out/<name>.horizontal.svg` relative to its working directory, stripping a trailing lowercase `.mech`. It creates the directory on success and logs the rendered path. On a typed geometry failure it exits 1 before creating or writing output, reports that output was not updated and leaves an existing file untouched. Ordinary filesystem write failures have no rollback guarantee.
+
+The accepted v0.19 compatibility policy retains these checks even where v0.18 emitted an SVG. The review tracks 28 layout-specific examples, including ten mixed-transfer orders/layouts and a horizontal shared-double conflict. This sample does not bound the number of affected inputs. The M8 review archive contains the inputs and replay commands.
