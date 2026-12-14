@@ -10,6 +10,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.19.0] — Rendering Integrity (release candidate)
+
+### Added
+
+- Continuous clearance checks for text reservations, bond strokes, arrow shafts and marker triangles.
+- Typed `RenderGeometryError` diagnostics with placement attempts and bounded search counters.
+- Independent SVG checks, historical defect controls and adversarial rendering tests.
+
+### Changed
+
+- Inferred leaving arrows now start at the referenced bond. Atom contacts use label faces. Shared bond contacts split across opposite sides.
+- Steps pack according to painted bounds. An eligible mixed-transfer step can turn its local coordinates on the final placement.
+- SVG bytes and warnings change. Some previously emitted drawings now fail certification. The compatibility review records 28 reproducible examples. Missing aliases and legacy reference fallbacks now produce explicit diagnostics.
+- CLI geometry errors exit 1 without writing a partial drawing or replacing an existing output.
+
+### Limitations
+
+- The search is finite and order-sensitive. Font substitution and small-scale charge visibility remain viewer-dependent. See the [renderer contract](docs/renderer-contract.md).
+- The DSL, compiled data model, transform resolution and chemistry heuristics are unchanged.
+
+---
+
 ## [0.18.0] - 2026-12-13
 
 Codename: Single Source of Truth
