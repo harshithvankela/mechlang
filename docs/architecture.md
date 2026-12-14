@@ -16,7 +16,7 @@ responsibilities of each component in the pipeline.
   compile.js      → constructs per-step graphMap (MoleculeGraph instances)
       ↓               resolveTransforms once per step
       ↓               validation, arrow and product projections
-  render.js       → SVG string
+  render.js       → SVG string or typed geometry failure
       ↓
   out/*.svg       → browser / export
 ```
@@ -106,21 +106,15 @@ The compiler constructs one graph per available registry key in the step. The re
 
 The compiler passes the result to the semantic and product engines. It emits validation warnings, preserves a nonempty authored arrow list and otherwise projects automatic arrows. Generated products occupy the lowest available inferred suffixes in product order. The returned step contains only `species`, `originalSpecies`, `arrows`, `transforms`, `mechanism` and `diagnostics`. The CLI reports ambiguity diagnostics before rendering.
 
-### `src/render.js`
+### Rendering Integrity (v0.19.0)
 
-Consumes compiled mechanism data. Produces a complete SVG string.
-`render(mechanism, horizontal)` warns on incomplete arrow endpoints.
-The renderer is fully blind to persistence mechanics — it sees only a
-fully resolved species map per step.
+`render.js` binds step-local aliases to occurrence and site identities, counts shared contacts, orders lanes and places reactants and products. It packs complete steps and serializes the selected routes. The parser has already resolved persistence.
 
-Responsibilities:
-- Resolve role aliases to molecule registry keys
-- Build a global lane map for species ordering
-- Compute per-step compact positions using local re-indexing
-- Render molecule bonds and atom labels
-- Render inferred products
-- Render mechanism arrows with bond midpoint resolution
-- Compute dynamic canvas dimensions
+`render-geometry.js` builds local and positioned paint, computes contacts and marker geometry, and certifies continuous clearance. `render-routing.js` depends only on geometry. It ranks local candidates and assigns mutually compatible routes for one fixed placement. Neither module imports chemistry engines. See the [renderer contract](renderer-contract.md) for tolerances and budgets.
+
+The first two trials use ordinary placement. Only after two assignment conflicts or extension limits can trial three reorient two same-template neutral reactants with an increasing horizontal three-atom chain A–B=C. The four bound transfers from the first to the second must be A→B, B→B=C, B=C→A and B=C→B=C. The match ignores arrow order, aliases, bond spelling and inference flags. No skipped or legacy transfers qualify.
+
+The renderer rebuilds coordinates, upright labels, strokes, owners, identities and incidence for that step. Vertical mode maps (x, y) to (−x, −y), horizontal mode to (y, −x). Minimum oriented pitch is 228 with a 66-unit envelope gap. Neither the registry nor neighboring steps are rotated.
 
 ---
 
@@ -142,7 +136,7 @@ step {
 - `persist:` carries named roles forward from the previous step (comma-separated)
 - `species:` maps role names to molecule registry keys
 - `arrow()` targets use dot notation: `role.atomLabel`
-- Bond midpoints: `role.A-B` — both endpoints use the midpoint
+- Bond midpoints: `role.A-B` — the midpoint identifies the bond before port selection
 - Multiple arrows per step supported
 
 ---
@@ -184,33 +178,14 @@ sees a complete, self-contained species map per step — no hidden state.
 
 ---
 
-## Arrow Direction Contract
+## Direction, packing and output
 
-Compiled arrow references determine direction. Inferred leaving arrows use a local offset near the departing atom.
+Compiled references determine direction. Geometry chooses contacts and bends without reversing the transfer. Visible tips differ from marker references. Failure to certify the complete assignment yields a typed error.
 
-- `from` atom coords → SVG path start (`M x1 y1`)
-- `to` atom coords → SVG path end (where `marker-end` lands)
-- Bowing direction (upward vs leftward) is geometry-based
-- Start and end points are **never swapped** for any reason
+Ordinary reactant pitch starts at 180 across a row or 100 down a column. Trials add 0, 24 or 48 units, with more space as needed for envelopes. Steps begin at preferred origin (120, 140) with subsequent preferred offsets of (260, 240) in vertical mode or (260, 0) in horizontal mode. Packing advances along the layout axis to separate painted bounds. The CLI writes only after rendering succeeds.
 
----
+## Future adaptive routing (proposal)
 
-## Key Constants (`render.js`)
+Use the recorded conflict and visit counts to identify constrained contacts early. Evaluate deterministic forward checking, then alternate placements or handle choices only where the remaining choices conflict. Keep source identity and emitted order stable. Any new path family would require independent continuous proofs and matching SVG inspection.
 
-| Constant | Value | Purpose |
-|---|---|---|
-| `STEP_Y_GAP` | 240 | Vertical distance between steps |
-| `STEP_X_GAP` | 260 | Horizontal distance between steps |
-| `MOLECULE_X_GAP` | 180 | Horizontal distance between molecules |
-| `MOLECULE_Y_GAP` | 100 | Vertical distance between molecules |
-| `STEP_Y_ORIGIN` | 140 | Y start position of first step |
-| `STEP_X_ORIGIN` | 120 | X start position of first step |
-| `PADDING` | 80 | Canvas edge padding |
-
----
-
-## Output
-
-- Default: `out/<filename>.svg`
-- Horizontal: `out/<filename>.horizontal.svg`
-- Directory created automatically if absent
+Compare each proposal against the 28 compatibility targets and all existing positives. Retain capacity, numerical and clearance rules. Distinguish exhausted searches from inputs with invalid sites or inherently excessive incidence. A target counts as recovered only after independent certification. No adaptive search is enabled in v0.19.
