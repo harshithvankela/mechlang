@@ -6,7 +6,7 @@ Instead of manually drawing static mechanism diagrams, mechlang treats reactions
 
 ---
 
-## v0.19.0 — Rendering Integrity (release candidate)
+## v0.19.0 — Rendering Integrity
 
 MechLang now checks arrow contacts, shafts and arrowheads against the drawing before writing an SVG. Authored and inferred transfers use the same checks. A bond used once attaches at its midpoint. Two transfers sharing a bond use separate ports on opposite sides. Atom contacts sit outside the label mask.
 
