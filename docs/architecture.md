@@ -114,6 +114,11 @@ The compiler passes the result to the semantic and product engines. It emits val
 
 The first two trials use ordinary placement. Only after two assignment conflicts or extension limits can trial three reorient two same-template neutral reactants with an increasing horizontal three-atom chain A–B=C. The four bound transfers from the first to the second must be A→B, B→B=C, B=C→A and B=C→B=C. The match ignores arrow order, aliases, bond spelling and inference flags. No skipped or legacy transfers qualify.
 
+Horizontal layout also permits an upward turn on trial three for a stack of identical neutral reactants with two atoms joined by one left-to-right horizontal bond. All transfers must connect bonds on different occurrences and none may be skipped. The `obstructedStack` check in `src/render.js` accepts two patterns.
+
+- For one transfer, both ordinary attempts must report `NO_CLEAR_ROUTE`. The first main-shaft distance blocker in each attempt must belong to an intervening occurrence.
+- For two transfers between two occurrences, both attempts must report `ARROW_CONFLICT`. The transfers must share the same directed pair of effective double-bond sites.
+
 The renderer rebuilds coordinates, upright labels, strokes, owners, identities and incidence for that step. Vertical mode maps (x, y) to (−x, −y), horizontal mode to (y, −x). Minimum oriented pitch is 228 with a 66-unit envelope gap. Neither the registry nor neighboring steps are rotated.
 
 ---
@@ -184,8 +189,10 @@ Compiled references determine direction. Geometry chooses contacts and bends wit
 
 Ordinary reactant pitch starts at 180 across a row or 100 down a column. Trials add 0, 24 or 48 units, with more space as needed for envelopes. Steps begin at preferred origin (120, 140) with subsequent preferred offsets of (260, 240) in vertical mode or (260, 0) in horizontal mode. Packing advances along the layout axis to separate painted bounds. The CLI writes only after rendering succeeds.
 
-## Future adaptive routing (proposal)
+## Route assignment in v0.19.1 (unreleased)
 
-Use the recorded conflict and visit counts to identify constrained contacts early. Evaluate deterministic forward checking, then alternate placements or handle choices only where the remaining choices conflict. Keep source identity and emitted order stable. Any new path family would require independent continuous proofs and matching SVG inspection.
+Only the four-transfer oriented retry enables the fallback. All other placements use ordered depth-first search throughout. If ordered search still has work after 2,378 extensions, `assign` starts `forwardSearch` from the original ranked candidate lists with the remaining budgets. This cutoff preserved the prior SVG bytes in both compatibility samples. It is empirical and cannot guarantee success on new inputs.
 
-Compare each proposal against the 28 compatibility targets and all existing positives. Retain capacity, numerical and clearance rules. Distinguish exhausted searches from inputs with invalid sites or inherently excessive incidence. A target counts as recovered only after independent certification. No adaptive search is enabled in v0.19.
+Minimum remaining values (MRV) chooses the unassigned transfer with the smallest live domain, breaking ties by compiled index. Candidates keep their original rank. Each choice filters every remaining domain through pair certification in compiled pair order. A deletion trail restores live flags and counts on backtracking. Incidence stays fixed, so every surviving candidate is locally certified and compatible with every ancestor. The renderer emits the complete assignment in compiled order.
+
+Independent SVG checks covered all 12 recoveries. The [renderer contract](renderer-contract.md#diagnostics-and-compatibility) records the two sample sizes and the 16 retained limitations. Broader placement eligibility, asymmetric handles and additional ports remain deferred.
