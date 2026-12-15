@@ -118,8 +118,12 @@ for (const horizontal of [false, true]) {
   const single = repeat('CH2=CH2', 'Ca-Cb', 'Cb-Ca', 1);
   positive([single], horizontal);
   const shared = repeat('CH2=CH2', 'Ca-Cb', 'Cb-Ca', 2);
-  if (horizontal) reject(shared, true, 'ARROW_CONFLICT', null, 110, [736, 688, 696]);
-  else positive([shared], false);
+  if (horizontal) {
+    const svg = render({ steps: [shared] }, true);
+    const result = inspect(svg, { name: 'shared', horizontal, upwardSteps: [0] }, [shared]);
+    assert.deepEqual(result.issues, []);
+    assert.equal(result.drawings.length, 2);
+  } else positive([shared], false);
   const crowded = repeat('CH2=CH2', 'Ca-Cb', 'Cb-Ca', 3);
   crowded.arrows[1] = arrow('a.Cb-Ca', 'b.Ca-Cb');
   reject(crowded, horizontal, 'PORT_CAPACITY', 0, 0, [0]);
@@ -167,6 +171,19 @@ async function privatePlacement() {
   }
 }
 const inventory = await privatePlacement();
+// The original unturned placements still exhaust the same candidate lists.
+for (const [y, visits] of [[100, 736], [124, 688], [148, 696]]) {
+  const step = inventory(
+    repeat('CH2=CH2', 'Ca-Cb', 'Cb-Ca', 2),
+    0,
+    new Map([['CH2=CH2', 0]]),
+    { a: { x: 0, y: 0 }, b: { x: 0, y } }
+  );
+  const result = routeStep(step);
+  assert.equal(result.issue.code, 'ARROW_CONFLICT');
+  assert.equal(result.stats.extensions, 110);
+  assert.equal(result.stats.budget.visits, visits);
+}
 function oxygenPair(x, blockers = {}) {
   const input = repeat('H2O', 'O', 'O', 1);
   for (const name of Object.keys(blockers)) input.species[name] = 'H2O';
