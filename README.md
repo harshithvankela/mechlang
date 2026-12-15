@@ -6,7 +6,7 @@ Instead of manually drawing static mechanism diagrams, mechlang treats reactions
 
 ---
 
-## v0.19.0 — Rendering Integrity
+## v0.19 — Rendering Integrity
 
 MechLang now checks arrow contacts, shafts and arrowheads against the drawing before writing an SVG. Authored and inferred transfers use the same checks. A bond used once attaches at its midpoint. Two transfers sharing a bond use separate ports on opposite sides. Atom contacts sit outside the label mask.
 
@@ -18,6 +18,10 @@ node src/cli.js examples/sn2.mech --layout=horizontal
 Open `out/sn2.svg` or `out/sn2.horizontal.svg`. Check the exit status before using an existing file. A geometry failure leaves that file unchanged and exits 1. Library callers can catch `RenderGeometryError`. Missing endpoints or aliases can still produce warnings and omitted arrows.
 
 **Upgrading from v0.18** — SVG bytes, bounds and warnings can change. Some inputs that previously produced files now fail. Routing uses at most three placements and finite search budgets. It can miss a valid route. The checks cover reserved label areas, and small signs may look different across fonts and viewers. See the [renderer contract](docs/renderer-contract.md) for limits, error codes and API usage.
+
+**v0.19.1 (unreleased)** — On eligible steps, the third placement can rotate a blocked horizontal stack or use forward checking to assign four mixed transfers. Arrow direction, output order and clearance checks stay the same.
+
+The direct compatibility sample improved from 212/230 to 214/230 successful renders. The separate mixed-transfer sample improved from 38/48 to 48/48. The 16 remaining direct failures involve eight unsupported legacy points, two coincident endpoints, four contact-capacity limits and two search limits. A search limit leaves feasibility open.
 
 ## What is mechlang?
 
