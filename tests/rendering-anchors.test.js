@@ -201,6 +201,16 @@ for (const other of [
 
 for (const horizontal of [false, true]) {
   const test = { name: 'mixed', horizontal, orientedSteps: [0] };
+  const reordered = input([1, 0, 2, 3].map((i) => transfers[i]));
+  const snapshot = structuredClone(reordered);
+  const recovered = renderer.render(reordered, horizontal);
+  assert.equal(renderer.render(reordered, horizontal), recovered);
+  assert.deepEqual(reordered, snapshot);
+  const verified = inspect(recovered, test, reordered.steps);
+  assert.deepEqual(verified.issues, []);
+  assert.deepEqual(verified.omissions, []);
+  assert.equal(verified.drawings.length, 4);
+
   const svg = renderer.render(mixed, horizontal);
   assert.equal(renderer.render(compiledMixed, horizontal), svg);
   const checked = inspect(svg, test, mixed.steps);
