@@ -88,7 +88,16 @@ assert.deepEqual(warnings, [
   '[mechlang] LEGACY_SINGLE step 1 arrow 1 — from "a.Br-bad" resolves to [[0,"a"],"Br"]'
 ]);
 console.log('Successful retry at 124 pitch, ordered arrows and single warning verified');
-const trapped = step(trio, [{ from: 'a.C-Br', to: 'c.C-Br' }]);
+const recovered = step(trio, [{ from: 'a.C-Br', to: 'c.C-Br' }]);
+const stack = [step(trio), recovered, step(trio)];
+const turned = render({ steps: stack }, true);
+const stackCheck = inspect(turned, { name: 'stack', horizontal: true, upwardSteps: [1] }, stack);
+assert.deepEqual(stackCheck.issues, []);
+assert.equal(stackCheck.drawings.length, 1);
+assert.throws(() => inspect(turned, { name: 'stack', horizontal: true }, stack), /atom offset/);
+
+// A heterogeneous stack remains ineligible for turning.
+const trapped = step({ ...trio, d: 'H2O' }, [{ from: 'a.C-Br', to: 'c.C-Br' }]);
 assert.throws(
   () => draw([trapped], true),
   (e) => {
