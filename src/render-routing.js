@@ -137,9 +137,104 @@ function routesFor(step, intent, budget, stats) {
   return list.sort(compareScores);
 }
 
+// A prefix stop is internal. Only the shared work and visit ceilings
+// produce public limits. Never rebuild incidence for a reduced domain.
+const PREFIX_STOP = Symbol('prefix');
+
+function assign(lists, budget, stats, joint) {
+  // Smallest ordered prefix preserving all prior mixed SVG bytes in the
+  // compatibility corpus. This is a policy cutoff, not a completeness bound.
+  const stop = joint ? Math.min(2378, stats.extensionLimit) : stats.extensionLimit;
+  const routes = orderedSearch(lists, budget, stats, stop);
+  if (routes !== PREFIX_STOP) return routes;
+  stats.assignment.handoff = stats.extensions;
+  return forwardSearch(lists, budget, stats);
+}
+
+function debit(stats, field) {
+  if (stats.extensions + stats.probes >= stats.extensionLimit) {
+    stats.limit = 'EXTENSION_LIMIT';
+    return false;
+  }
+  stats[field]++;
+  return true;
+}
+
+// Only the live flags change. A frame owns every deletion since its mark.
+// All live candidates have passed checks against every selected variable.
+function forwardSearch(lists, budget, stats, certify = certifyBetween) {
+  const live = lists.map((list) => new Uint8Array(list.length).fill(1));
+  const sizes = lists.map((list) => list.length);
+  const selected = Array(lists.length);
+  const trail = [];
+  const stack = [];
+
+  function pushFrame() {
+    let i = -1;
+    for (let j = 0; j < lists.length; j++) {
+      if (!selected[j] && (i < 0 || sizes[j] < sizes[i])) i = j;
+    }
+    stack.push({ i, next: 0, mark: trail.length });
+  }
+
+  function propagate(i, choice) {
+    for (let j = 0; j < lists.length; j++) {
+      if (selected[j]) continue;
+      for (let k = 0; k < lists[j].length; k++) {
+        if (!live[j][k]) continue;
+        if (!debit(stats, 'probes')) return false;
+        const other = lists[j][k];
+        const prior = i < j ? choice : other;
+        const later = i < j ? other : choice;
+        stats.assignment.pairChecks++;
+        const result = certify(prior, later, budget);
+        if (result.status === 'clear') continue;
+        recordRejection(stats, stats.assignment, result, {
+          id: later.id,
+          ordinal: later.score[5],
+          priorId: prior.id,
+          priorOrdinal: prior.score[5]
+        });
+        if (budget.exhausted) return false;
+        live[j][k] = 0;
+        sizes[j]--;
+        trail.push([j, k]);
+      }
+      if (!sizes[j]) return false;
+    }
+    return true;
+  }
+
+  pushFrame();
+  while (stack.length) {
+    const frame = stack.at(-1);
+    const { i, mark } = frame;
+    if (selected[i]) {
+      selected[i] = undefined;
+      stats.backtracks++;
+      while (trail.length > mark) {
+        const [j, k] = trail.pop();
+        live[j][k] = 1;
+        sizes[j]++;
+      }
+    }
+    while (frame.next < lists[i].length && !live[i][frame.next]) frame.next++;
+    if (frame.next === lists[i].length) {
+      stack.pop();
+      continue;
+    }
+    if (!debit(stats, 'extensions')) return null;
+    selected[i] = lists[i][frame.next++];
+    if (stack.length === lists.length) return selected;
+    if (propagate(i, selected[i])) pushFrame();
+    else if (stats.limit || budget.exhausted) return null;
+  }
+  return null;
+}
+
 // next[i] is the first untried rank at depth i for the current prefix.
 // All selected predecessors remain certified while this prefix is retained.
-function assign(lists, budget, stats) {
+function orderedSearch(lists, budget, stats, stop) {
   const next = Array(lists.length).fill(0),
     selected = [];
   while (selected.length < lists.length) {
@@ -151,12 +246,9 @@ function assign(lists, budget, stats) {
       stats.backtracks++;
       continue;
     }
-    if (stats.extensions === stats.extensionLimit) {
-      stats.limit = 'EXTENSION_LIMIT';
-      return null;
-    }
+    if (stats.extensions === stop && stop < stats.extensionLimit) return PREFIX_STOP;
+    if (!debit(stats, 'extensions')) return null;
     const candidate = lists[i][next[i]++];
-    stats.extensions++;
     let accepted = true;
     for (const prior of selected) {
       stats.assignment.pairChecks++;
@@ -224,13 +316,14 @@ function localFailure(step, stats, intent) {
   );
 }
 
-export function routeStep(step) {
+export function routeStep(step, joint = false) {
   const { intents, skips } = step.binding;
   const budget = placementBudget(intents.length);
   const stats = {
     arrows: [],
     generated: 0,
     extensions: 0,
+    probes: 0,
     extensionLimit: 640 * Math.max(1, intents.length),
     backtracks: 0,
     unresolved: 0,
@@ -284,7 +377,7 @@ export function routeStep(step) {
     lists.push(list);
   }
   const beforeAssignment = budget.visits;
-  const routes = assign(lists, budget, stats);
+  const routes = assign(lists, budget, stats, joint);
   stats.assignment.visits = budget.visits - beforeAssignment;
   if (!routes) {
     if (budget.exhausted) stats.limit = 'PLACEMENT_LIMIT';

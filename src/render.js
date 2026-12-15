@@ -571,17 +571,69 @@ function canOrient(step, attempts) {
   );
 }
 
+// Only retry genuine bond transfers with normals along the stacking axis.
+// Use the recorded owner tuple, never the diagnostic message.
+function obstructedStack(step, attempts) {
+  const { occurrences, binding } = step;
+  const { intents } = binding;
+  if (
+    attempts.length !== 2 ||
+    binding.skips.length ||
+    !occurrences.length ||
+    !occurrences.every((o) => {
+      const { atoms, bonds, charge } = o.local;
+      return (
+        o.role === 'reactant' && o.key === occurrences[0].key && !charge &&
+        atoms.length === 2 && bonds.length === 1 &&
+        atoms[0].center.y === atoms[1].center.y && atoms[0].center.x < atoms[1].center.x
+      );
+    }) ||
+    !intents.every(({ source, target }) =>
+      source.kind === 'bond' && target.kind === 'bond' &&
+      source.occurrenceId !== target.occurrenceId
+    )
+  ) return false;
+
+  const [first, second] = intents;
+  if (intents.length === 2 && occurrences.length === 2) {
+    return (
+      attempts.every((a) => a.code === 'ARROW_CONFLICT') &&
+      first.source.edge.order === 2 &&
+      first.source.effectiveId === second.source.effectiveId &&
+      first.target.effectiveId === second.target.effectiveId
+    );
+  }
+  if (intents.length !== 1) return false;
+  const index = (id) => occurrences.findIndex((o) => o.alias === id?.[1]);
+  const from = index(first.source.occurrenceId);
+  const to = index(first.target.occurrenceId);
+  return attempts.every((a) => {
+    const hit = a.firstBlockers?.DISTANCE;
+    const obstacle = index(hit?.owner?.[0]?.[0]);
+    return (
+      a.code === 'NO_CLEAR_ROUTE' && a.arrowIndex === first.id[1] &&
+      hit?.part === 'main' && obstacle > Math.min(from, to) && obstacle < Math.max(from, to)
+    );
+  });
+}
+
+function finalFrame(step, attempts, horizontal) {
+  if (canOrient(step, attempts)) return { frame: horizontal ? 'up' : 'left', joint: true };
+  if (horizontal && obstructedStack(step, attempts)) return { frame: 'up', joint: false };
+  return null;
+}
+
 function routePlacement(input, initial, lanes, horizontal, warnings) {
   const local = initial.occurrences;
   const attempts = [];
   let step = initial;
   for (let trial = 0; trial <= 2; trial++) {
+    const retry = trial === 2 ? finalFrame(initial, attempts, horizontal) : null;
     if (trial) {
-      const oriented = trial === 2 && canOrient(initial, attempts);
-      const current = oriented
-        ? localStep(input, initial.stepIndex, lanes, horizontal ? 'up' : 'left')
+      const current = retry
+        ? localStep(input, initial.stepIndex, lanes, retry.frame)
         : local;
-      const positions = place(current, horizontal, trial, geometry.point(0, 0), oriented);
+      const positions = place(current, horizontal, trial, geometry.point(0, 0), Boolean(retry));
       step = inventoryStep(input, initial.stepIndex, lanes, positions, current);
     }
     const collision =
@@ -600,7 +652,7 @@ function routePlacement(input, initial, lanes, horizontal, warnings) {
       );
       continue;
     }
-    const result = routeStep(step);
+    const result = routeStep(step, retry?.joint);
     if (result.ok)
       return {
         step,
@@ -621,6 +673,7 @@ function routePlacement(input, initial, lanes, horizontal, warnings) {
       placement: trial,
       firstBlockers,
       extensions,
+      probes: result.stats.probes,
       visits: budget.visits
     });
     if (issue.reason === 'OFF_GRID_OR_RANGE') issue.code = 'BOUNDS';

@@ -113,7 +113,7 @@ CompiledStep {
 
 ---
 
-## Renderer contract for v0.19.0 — Rendering Integrity
+## Renderer contract for v0.19.1 (unreleased) — Rendering Integrity
 
 ### Calling the renderer
 
@@ -160,9 +160,11 @@ Continuous predicates use exact integer and rational comparisons with conservati
 
 First appearance of a molecule key determines global lane order, with source order breaking ties. Own `originalSpecies` keys are authored, including `inferred_0`. Legacy inputs lacking that map use the `inferred_` prefix for products. Steps pack along the selected axis with at least 18 separation between painted bounds. The viewBox includes strokes, text reservations, curves and markers, rounded outward with 80 padding. Minima may be negative. Empty output uses `0 0 160 160`.
 
-At most three placements are tried. Ordinary padding is 0, 24, then 48. A narrowly eligible four-transfer step can use an oriented third placement after two joint conflicts or extension limits. See [architecture](architecture.md). Fixed invalid input and port overflow do not benefit from retries.
+At most three placements are tried. Ordinary padding is 0, 24, then 48. A narrowly eligible four-transfer step can use an oriented third placement after two joint conflicts or extension limits. In horizontal layout the third trial can also turn an eligible two-atom stack upward after two intervening obstructions or two shared double-bond conflicts. Both retries rebuild the step before routing. See [architecture](architecture.md) for eligibility. Fixed invalid input and port overflow do not benefit from retries.
 
-At each placement, candidates use forward lines or equal cubic handles from 12, 24, 48 and 84, bounded by max(24, nominal span). Ranking prefers full size and shorter Manhattan control polygons, with deterministic tie breaks. Depth-first assignment follows input order. For A routed intents the caps are 160 candidates per arrow, 640 × max(1, A) attempted extensions and 250,000 + 50,000A primitive visits. The latter two budgets are shared within a placement. Order can affect success. A limit does not prove geometric impossibility.
+At each placement, candidates use forward lines or equal cubic handles from 12, 24, 48 and 84, bounded by max(24, nominal span). Ranking prefers full size and shorter Manhattan control polygons, with deterministic tie breaks. Assignment starts with depth-first search in compiled order. Only the oriented four-transfer retry can switch to minimum remaining values with forward checking. If choices remain after 2,378 ordered extensions, the switch is internal. Output stays in compiled order.
+
+For A routed intents each placement allows 160 candidates per arrow, 640 × max(1, A) assignment work units and 250,000 + 50,000A primitive visits. Each attempted extension and each fallback domain probe costs one work unit. Neither counter resets at the switch. For four intents this leaves 182 of 2,560 work units at handoff. A complete search can exhaust the candidate set before reaching a limit. An unresolved check cannot certify a route.
 
 ### Diagnostics and compatibility
 
@@ -177,7 +179,7 @@ Parser persistence warnings remain upstream. The CLI reports compiler diagnostic
 | Valid first atom, unknown second | Retain the named first atom with LEGACY_SINGLE |
 | Repeated or nonadjacent pair | Retain the nominal midpoint with LEGACY_PAIR, without bond exceptions |
 
-`RenderGeometryError` exposes `code`, primary `issue`, ordered `issues` and `attempts`. Structured step and arrow indices are zero-based where available. Messages use one-based locations. A placement record can include blockers, counts, visits and extensions. The selected primary reason can come from an earlier trial.
+`RenderGeometryError` exposes `code`, primary `issue`, ordered `issues` and `attempts`. Structured step and arrow indices are zero-based where available. Messages use one-based locations. A placement record can include blockers, counts, visits, extensions and domain probes. The selected primary reason can come from an earlier trial.
 
 | Code | Meaning |
 |---|---|
@@ -187,10 +189,19 @@ Parser persistence warnings remain upstream. The CLI reports compiler diagnostic
 | LEGACY_UNDRAWABLE | Retained legacy point cannot be used safely |
 | ARROW_CONFLICT | No compatible assignment among the tested choices |
 | UNCERTAIN | A required proof remained unresolved |
-| SEARCH_LIMIT | Extension or placement visit budget exhausted |
+| SEARCH_LIMIT | Assignment work or placement visit budget exhausted |
 
 Absolute coordinates and viewport spans are limited to 1,000,000. A missing position in a constructed private inventory can also invalidate the occurrence. Never assume silent fallback.
 
 The CLI writes `out/<name>.svg` or `out/<name>.horizontal.svg` relative to its working directory, stripping a trailing lowercase `.mech`. It creates the directory on success and logs the rendered path. On a typed geometry failure it exits 1 before creating or writing output, reports that output was not updated and leaves an existing file untouched. Ordinary filesystem write failures have no rollback guarantee.
 
-The accepted v0.19 compatibility policy retains these checks even where v0.18 emitted an SVG. The review tracks 28 layout-specific examples, including ten mixed-transfer orders/layouts and a horizontal shared-double conflict. This sample does not bound the number of affected inputs. The M8 review archive contains the inputs and replay commands.
+The historical 28-case inventory is unchanged. The [recovery ledger](../tests/rendering/fixtures/recovery.json) records current expectations by layout. The direct sample improved from 212/230 to 214/230 with two horizontal recoveries. The separate mixed-transfer sample improved from 38/48 to 48/48. All 12 recovered SVGs passed independent inspection.
+
+| Retained direct failures | Count | Current limitation |
+|---|---:|---|
+| LEGACY_UNDRAWABLE | 8 | Legacy midpoint cannot be drawn as a certified contact |
+| COINCIDENT | 2 | Source and target coincide |
+| PORT_CAPACITY | 4 | Incidence exceeds the available certified contacts |
+| SEARCH_LIMIT | 2 | Four transfers remain unresolved within the search budget |
+
+These 16 observations describe the tested inputs under current representation and search rules. They do not establish geometric impossibility or bound failures on other inputs.

@@ -8,6 +8,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Recovered ten mixed-transfer cases by switching from ordered depth-first search to minimum remaining values (MRV) with forward checking on eligible third placements after 2,378 extensions. Both phases share the existing budgets.
+- Recovered two horizontal cases by reorienting a stack with an intervening obstruction or a shared double bond. Contact rules and continuous clearance checks are unchanged.
+
+Direct compatibility rose from 212/230 to 214/230 and mixed-transfer compatibility from 38/48 to 48/48. All previously successful SVGs in both samples retained their bytes. The [renderer contract](docs/renderer-contract.md#diagnostics-and-compatibility) lists the 16 remaining cases by failure code.
+
 ---
 
 ## [0.19.0] — Rendering Integrity
