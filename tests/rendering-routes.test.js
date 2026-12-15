@@ -32,17 +32,27 @@ async function inspection() {
     for (const file of ['render.js', 'render-geometry.js', 'render-routing.js', 'molecules.js']) {
       const bytes = readFileSync(new URL('../src/' + file, import.meta.url));
       const suffix =
-        file === 'render.js' ? '\nexport {inventoryStep,buildInventory,renderMolecule};\n' : '';
+        file === 'render.js'
+          ? '\nexport {inventoryStep,buildInventory,renderMolecule};\n'
+          : file === 'render-routing.js'
+            ? '\nexport {forwardSearch,orderedSearch,PREFIX_STOP};\n'
+            : '';
       const copy = join(dir, file);
       writeFileSync(copy, Buffer.concat([bytes, Buffer.from(suffix)]));
       assert.deepEqual(readFileSync(copy).subarray(0, bytes.length), bytes);
     }
-    return await import(pathToFileURL(join(dir, 'render.js')).href);
+    return {
+      ...await import(pathToFileURL(join(dir, 'render.js')).href),
+      ...await import(pathToFileURL(join(dir, 'render-routing.js')).href)
+    };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-const { inventoryStep: inventory, buildInventory, renderMolecule } = await inspection();
+const {
+  inventoryStep: inventory, buildInventory, renderMolecule,
+  forwardSearch, orderedSearch, PREFIX_STOP
+} = await inspection();
 const xy = (x, y) => ({ x, y });
 const array = (p) => [p.x, p.y];
 const controls = (points) => points.map(([x, y]) => g.point(x, y));
@@ -910,3 +920,81 @@ for (const [key, { stats, issue }] of Object.entries(challenges))
     'visits',
     stats.budget.visits
   );
+
+// Independent finite-relation checks. Three two-valued variables give
+// 12 pair bits. Compare all 4096 relations with direct tuple enumeration.
+{
+  const lists = Object.freeze([0, 1, 2].map((i) =>
+    Object.freeze([0, 1].map((rank) =>
+      Object.freeze({ id: [0, i], rank, score: [0, 0, 0, 0, 0, rank] })
+    ))
+  ));
+  const counters = (extensionLimit = 1920) => ({
+    extensions: 0, probes: 0, backtracks: 0, unresolved: 0, limit: null,
+    extensionLimit, countsByReason: {}, assignment: { pairChecks: 0, firstBlockers: {} }
+  });
+  const pass = { status: 'clear' };
+  const reject = { status: 'violation', reason: 'DISTANCE' };
+  const unknown = { status: 'unresolved', reason: 'DEPTH_LIMIT' };
+  let restored = false;
+  for (let mask = 0; mask < 4096; mask++) {
+    const stats = counters();
+    const pair = (a, b) => {
+      assert(a.id[1] < b.id[1]);
+      const offset = 4 * (a.id[1] + b.id[1] - 1);
+      return mask & (1 << (offset + 2 * a.rank + b.rank)) ? pass : reject;
+    };
+    const result = forwardSearch(lists, {}, stats, pair);
+    let exists = false;
+    for (const a of lists[0])
+      for (const b of lists[1])
+        for (const c of lists[2])
+          if ((mask & (1 << (2 * a.rank + b.rank))) &&
+              (mask & (16 << (2 * a.rank + c.rank))) &&
+              (mask & (256 << (2 * b.rank + c.rank)))) exists = true;
+    assert.equal(Boolean(result), exists);
+    if (result) {
+      const [a, b, c] = result;
+      assert.deepEqual(result.map((r) => r.id[1]), [0, 1, 2]);
+      assert([pair(a, b), pair(a, c), pair(b, c)].every((r) => r === pass));
+      if (stats.backtracks && a.rank === 1) restored = true;
+    }
+    assert.equal(stats.limit, null);
+  }
+  assert(restored);
+  const seen = [];
+  const small = [lists[0], lists[1].slice(0, 1), lists[2]];
+  const stable = forwardSearch(small, {}, counters(), (a, b) => {
+    seen.push([a.id[1], b.id[1]]);
+    return pass;
+  });
+  assert.deepEqual(seen, [[0, 1], [0, 1], [1, 2], [1, 2], [0, 2], [0, 2]]);
+  assert.deepEqual(stable.map((r) => r.rank), [0, 0, 0]);
+  const two = lists.slice(0, 2);
+  const exact = counters(4);
+  assert(forwardSearch(two, {}, exact, () => pass));
+  assert.equal(exact.extensions + exact.probes, 4);
+  for (const cap of [1, 2, 3]) {
+    const stats = counters(cap);
+    assert.equal(forwardSearch(two, {}, stats, () => pass), null);
+    assert.equal(stats.limit, 'EXTENSION_LIMIT');
+    assert.equal(stats.extensions + stats.probes, cap);
+  }
+  const uncertain = counters();
+  assert.equal(forwardSearch(two, {}, uncertain, () => unknown), null);
+  assert.equal(uncertain.unresolved, 4);
+  assert.equal(uncertain.limit, null);
+  const interrupted = counters();
+  const budget = { exhausted: false };
+  assert.equal(forwardSearch(two, budget, interrupted, () => {
+    budget.exhausted = true;
+    return { status: 'unresolved', reason: 'PLACEMENT_LIMIT' };
+  }), null);
+  assert.equal(interrupted.probes, 1);
+  assert.equal(interrupted.unresolved, 1);
+  const prefix = counters();
+  assert.equal(orderedSearch(two, {}, prefix, 0), PREFIX_STOP);
+  assert.equal(prefix.limit, null);
+  assert.equal(orderedSearch([[]], {}, prefix, 0), null);
+  console.log('4096 binary relations, restoration, MRV ties, limits and interruption passed');
+}
