@@ -19,7 +19,7 @@ Open `out/sn2.svg` or `out/sn2.horizontal.svg`. Check the exit status before usi
 
 **Upgrading from v0.18** — SVG bytes, bounds and warnings can change. Some inputs that previously produced files now fail. Routing uses at most three placements and finite search budgets. It can miss a valid route. The checks cover reserved label areas, and small signs may look different across fonts and viewers. See the [renderer contract](docs/renderer-contract.md) for limits, error codes and API usage.
 
-**v0.19.1 (unreleased)** — On eligible steps, the third placement can rotate a blocked horizontal stack or use forward checking to assign four mixed transfers. Arrow direction, output order and clearance checks stay the same.
+**v0.19.1 — Compatibility Recovery** — On eligible steps, the third placement can rotate a blocked horizontal stack or use forward checking to assign four mixed transfers. Arrow direction, output order and clearance checks stay the same.
 
 The direct compatibility sample improved from 212/230 to 214/230 successful renders. The separate mixed-transfer sample improved from 38/48 to 48/48. The 16 remaining direct failures involve eight unsupported legacy points, two coincident endpoints, four contact-capacity limits and two search limits. A search limit leaves feasibility open.
 

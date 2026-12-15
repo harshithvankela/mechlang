@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+---
+
+## [0.19.1] - 2026-12-15
+
+Codename: Compatibility Recovery
+
 ### Fixed
 
 - Recovered ten mixed-transfer cases by switching from ordered depth-first search to minimum remaining values (MRV) with forward checking on eligible third placements after 2,378 extensions. Both phases share the existing budgets.
