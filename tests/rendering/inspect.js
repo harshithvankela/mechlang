@@ -334,9 +334,18 @@ export function inspect(svg, test, ledger = own(canonical, test.name)) {
     const names = aliases(name, si, step);
     const origins = new Map();
     const oriented = test.orientedSteps?.includes(si) ? mixedTemplate(horizontal) : null;
+    // The expected frame comes from the fixture, never the observed SVG.
+    const upright = test.upwardSteps?.includes(si);
     const molecules = names.map((alias) => {
       const key = own(step.species, alias);
       if (oriented) assert.equal(key, 'CH3-CH=CH2');
+      if (upright) {
+        assert(horizontal && !oriented);
+        assert(['CH2=CH2', 'CH3-Br'].includes(key));
+        const model = templates[key];
+        const atoms = model.atoms.map((a, i) => ({ ...a, x: 0, y: i ? -40 : 0 }));
+        return occurrence(alias, key, take, sites, labels, lines, { ...model, atoms });
+      }
       return occurrence(alias, key, take, sites, labels, lines, oriented);
     });
     const roleLast = new Map();
